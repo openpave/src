@@ -10,6 +10,7 @@ LIBRARY         = openpave
 ONLY_STATIC_LIB	= 1
 
 CXXSRCS = \
+	dcp.cpp             \
 	linalg.cpp          \
 	numerics.cpp        \
 	pavement.cpp        \

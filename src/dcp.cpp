@@ -1,32 +1,54 @@
 /**************************************************************************
 
-	 EASYDCP.CPP - A simple DCP calculation program
+	DCP.CPP - Implementation for the DCP class.
 
-	 History:
-	 0.1	- Jeremy Lea, 1997/11/12.
-	 0.2	- Jeremy Lea, 2001/09/26.
-				Changed to work with the EasyDCP.xls.
-				Coding improvements, so it's less likely to crash.
-				Changes to algorithms to make them more correct rather
-				 than just like DCP v3.0.
-	 0.3	- Jeremy Lea, 2003/07/25.
-				Changes and corrections from Morris de Beer.
+	The contents of this file are subject to the Academic Development
+	and Distribution License Version 1.0 (the "License"); you may not
+	use this file except in compliance with the License.  You should
+	have received a copy of the License with this file.  If you did not
+	then please contact whoever distributed this file too you, since
+	they may be in violation of the License, and this may affect your
+	rights under the License.
+
+	Software distributed under the License is distributed on an "AS IS"
+	basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See
+	the License for the specific language governing rights and
+	limitations under the License.
+
+	The Initial Developer of the Original Software is Jeremy Lea.
+
+	Portions Copyright (C) 2006-2022 OpenPave.org.
+
+	Contributor(s): Jeremy Lea <reg@openpave.org>.
+
+	Purpose:
+		This file contains various classes to analyse dynamic cone
+		penetrometer tests.
+
+	History:
+		1997/11/12 - Created by Jeremy Lea <reg@openpave.org>
+		2001/09/26 - Changed to work with the EasyDCP.xls.
+			Coding improvements, so it's less likely to crash.
+			Changes to algorithms to make them more correct rather
+			  than just like DCP v3.0.
+		 2003/07/25 - Changes and corrections from Morris de Beer.
 
 **************************************************************************/
 
-#include <stdlib.h>
-#include <math.h>
+#include <cstdlib>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <strstream>
+#if defined(XP_PC)
 #include <windows.h>
-using namespace std;
+#else
+#define _EVENT_IMP
+#endif
 
-/*
- * The external GNUPlot routine which does all of the work of
- * plotting for us.
- */
-extern "C" int gnuplot(char * filname);
+namespace OP {
+
+using namespace std;
 
 /*
  * A quick helper routine which copies a C++ stream into a string,
@@ -82,7 +104,6 @@ ofstream err("easydcp.err", ios::trunc);
  * is the number of blows to 800 mm.
  */
 #define STD_DEPTH 800
-// #define CLASSIC_DCP
 
 /*
  * Regression equations for CBR from penetration rate.
@@ -1178,7 +1199,7 @@ ostream & outpos(ostream & out, double & pos) {
  * Write a GNUPlot fragment which produces a table of layer properties.
  */
 void DCPLayerList::GNUPlotTable(ostream & out, double pos) {
-	char * range;
+	const char * range;
 	DCPLayer * temp;
 
 	switch (owner->owner->category) {
@@ -2062,8 +2083,6 @@ void DCPTest::GNUPlot(const char * output, int plotno) {
 
 	delete &out;
 	delete &temp;
-
-	gnuplot(filename);
 }
 
 /*
@@ -2347,15 +2366,8 @@ int PASCAL WinMain(HINSTANCE, HINSTANCE , LPSTR lpCmdLine, int) {
 	ifstream in;
 	DCPSet * set;
 
-#if __BORLANDC__ == 0x452
-	temp = strtok(lpCmdLine, " ");
-	temp = strtok(NULL, " ");
-	input = new char[strlen(temp)+1];
-	input = strcpy(input, temp);
-#else
 	input = new char[strlen(lpCmdLine)+1];
 	input = strcpy(input, lpCmdLine);
-#endif
 	temp = input;
 	while (*temp != '\0') {
 		temp++;
@@ -2400,3 +2412,4 @@ int PASCAL WinMain(HINSTANCE, HINSTANCE , LPSTR lpCmdLine, int) {
 	return (0);
 }
 
+} // namespace OP
