@@ -229,21 +229,15 @@ private:
 			if (pi == UINT_MAX)
 				throw std::runtime_error("key not found in prior axis!");
 		}
-		// use the compare function if it has one
-		template<typename T = K>
-		typename std::enable_if<has_compare<T>::value,int>::type
-		compare(const axis_key & k) const {
-			if (pi == k.pi)
-				return key.compare(k.key);
-			return (pi < k.pi ? -1 : 1);
+		// Order by the prior first, then by our own key.
+		std::common_comparison_category_t<std::strong_ordering,compare_t<K>>
+		operator <=> (const axis_key & k) const noexcept {
+			if (pi != k.pi)
+				return (pi <=> k.pi);
+			return OP::compare(key,k.key);
 		}
-		// else resort to operators
-		template<typename T = K>
-		typename std::enable_if<!has_compare<T>::value,int>::type
-		compare(const axis_key & k) const noexcept {
-			if (pi == k.pi)
-				return (key < k.key ? -1 : key == k.key ? 0 : 1);
-			return (pi < k.pi ? -1 : 1);
+		bool operator == (const axis_key & k) const noexcept {
+			return (pi == k.pi && OP::compare(key,k.key) == 0);
 		}
 	};
 	ktree_avl<axis_key> me;    // internal index
@@ -317,17 +311,11 @@ private:
 	struct axis_key {
 		K key;
 		axis_key(const K & k) noexcept : key(k) {}
-		// use the compare function if it has one
-		template<typename T = K>
-		typename std::enable_if<has_compare<T>::value,int>::type
-		compare(const axis_key & k) const noexcept {
-			return key.compare(k.key);
+		compare_t<K> operator <=> (const axis_key & k) const noexcept {
+			return OP::compare(key,k.key);
 		}
-		// else resort to operators
-		template<typename T = K>
-		typename std::enable_if<!has_compare<T>::value,int>::type
-		compare(const axis_key & k) const noexcept {
-			return (key < k.key ? -1 : key == k.key ? 0 : 1);
+		bool operator == (const axis_key & k) const noexcept {
+			return (OP::compare(key,k.key) == 0);
 		}
 	};
 	ktree_avl<axis_key> me;    // internal index

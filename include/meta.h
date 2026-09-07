@@ -37,6 +37,7 @@
 #ifndef __META_H
 #define __META_H
 
+#include <compare>
 #include <type_traits>
 #include <tuple>
 
@@ -90,6 +91,30 @@ public:                                                                   \
 // method that returns -1/0/1.  It is used to specialise various classes
 // that need to do order comparisons.
 HAS_MEMBER_FUNCTION(compare,int,std::declval<C>())
+/*
+ * compare - Three way comparison of keys.
+ *
+ * Uses the compare() member if the class has one (returning -1/0/1),
+ * else operator <=>, else operators < and ==.  The result compares
+ * against 0 in the usual way.
+ */
+template<typename T>
+constexpr auto
+compare(const T & a, const T & b) noexcept
+{
+	if constexpr (has_compare<T>::value)
+		return a.compare(b) <=> 0;
+	else if constexpr (std::three_way_comparable<T>)
+		return a <=> b;
+	else
+		return (a < b ? std::strong_ordering::less
+		      : a == b ? std::strong_ordering::equal
+		      : std::strong_ordering::greater);
+}
+// The ordering type that compare() returns for T.
+template<typename T>
+using compare_t = decltype(compare(std::declval<const T &>(),
+		std::declval<const T &>()));
 
 /*
  * is_callable - check if a type can be called

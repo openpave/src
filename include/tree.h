@@ -22,9 +22,8 @@
 	Contributor(s): Jeremy Lea <reg@openpave.org>.
 
 	Purpose:
-		This header implements a templated C++ class for left leaning
-		red-black trees, which are a special variant of binary search
-		trees.
+		This header implements a templated C++ binary search tree over a
+		fixed index array, with AVL and left-leaning red-black balancing.
 
 	History:
 		2008/03/27 - Created a basic implementation.
@@ -57,7 +56,10 @@ namespace OP {
  *
  * This uses index values rather than pointers, and a fixed storage array
  * underneath, to minimize the use of small chunks of memory.  The key class
- * K must implement compare().
+ * K must be three way comparable, or implement compare().
+ *
+ * The derived class N provides the balancing, via a node_base with the
+ * data it needs, and the descend(), fix() and rebalance() hooks.
  */
 template<typename K, typename V, template<typename, typename> class N>
 class tree
@@ -98,7 +100,7 @@ public:
 	unsigned getposition(const K & k) const noexcept {
 		unsigned x = root;
 		while (x != UINT_MAX) {
-			const int cmp = value[x].compare(k);
+			const auto cmp = value[x].compare(k);
 			if (cmp == 0)
 				break;
 			else if (cmp < 0)
@@ -135,7 +137,7 @@ public:
 	unsigned getorderof(const K & k) const noexcept {
 		unsigned x = root, o = 0;
 		while (x != UINT_MAX) {
-			const int cmp = value[x].compare(k);
+			const auto cmp = value[x].compare(k);
 			if (cmp == 0) {
 				o += order(x);
 				break;
@@ -255,18 +257,9 @@ protected:
 		}
 		void operator delete (void *, void *) noexcept {
 		}
-		// note these are reversed for historical reasons.
-		// use the compare function if it has one
-		template<typename T = K>
-		typename std::enable_if<has_compare<T>::value,int>::type
-		compare(const K & k) const noexcept {
-			return k.compare(*this);
-		}
-		// else resort to operators
-		template<typename T = K>
-		typename std::enable_if<!has_compare<T>::value,int>::type
-		compare(const K & k) const noexcept {
-			return (*this < k ? 1 :	*this == k ? 0 : -1);
+		// Compare a key with this node.  Less means the key is to the left.
+		auto compare(const K & k) const noexcept {
+			return OP::compare(k,static_cast<const K &>(*this));
 		}
 	} * value{nullptr};       // Take a guess...
 
@@ -384,7 +377,7 @@ protected:
 		if (r == UINT_MAX) {
 			*p = r = insert(std::move(v));
 		} else {
-			const int cmp = value[r].compare(v);
+			const auto cmp = value[r].compare(v);
 			if (cmp == 0) {
 				// Key already exists, so replace.
 				value[*p = r]._v = std::move(v._v);
@@ -406,11 +399,11 @@ protected:
 	void remove(unsigned & r, const K & k, unsigned * p) {
 		if (r == UINT_MAX)
 			return;
-		int cmp = value[r].compare(k);
+		auto cmp = value[r].compare(k);
 		// Let the derived class fix things up on the way down.  This can
 		// re-root the sub-tree, so we need to compare again if it does.
 		const unsigned o = r;
-		self().descend(r,cmp);
+		self().descend(r,cmp < 0);
 		if (r != o)
 			cmp = value[r].compare(k);
 		if (cmp == 0) {
@@ -603,7 +596,7 @@ private:
 		return std::max(height(value[r].left),height(value[r].right))+1;
 	}
 	// Nothing to do on the way down.
-	void descend(unsigned &, int) noexcept {
+	void descend(unsigned &, bool) noexcept {
 	}
 	// Called by the tree when the children of r have changed.
 	void fix(unsigned r) noexcept {
@@ -774,10 +767,10 @@ private:
 	}
 	// Push a red link down towards the node being removed, so that we
 	// never have to remove a black leaf.  This assumes the key exists.
-	void descend(unsigned & r, int cmp) noexcept {
+	void descend(unsigned & r, bool goleft) noexcept {
 		if (&r == &root && !isred(value[r].left) && !isred(value[r].right))
 			value[r].red = true;
-		if (cmp < 0) {
+		if (goleft) {
 			if (!isred(value[r].left) && !isred(left(value[r].left))) {
 				flip(r);
 				if (isred(left(value[r].right))) {
