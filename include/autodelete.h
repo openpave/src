@@ -35,6 +35,8 @@
 #ifndef __AUTODELETE_H
 #define __AUTODELETE_H
 
+#include <utility>
+
 namespace OP {
 
 template<typename T>
@@ -54,8 +56,7 @@ public:
 	}
 	autodelete & operator = (const autodelete &) = delete;
 	autodelete & operator = (autodelete && a) noexcept {
-		ptr = a.ptr;
-		a.ptr = nullptr;
+		std::swap(ptr,a.ptr);
 		return *this;
 	}
 	T & operator [] (int i) noexcept {

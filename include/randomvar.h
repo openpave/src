@@ -125,7 +125,8 @@ struct realization
 	}
 	realization(const realization & r) noexcept
 	  : me(r.me) {
-		me->ref_cnt++;
+		if (me)
+			me->ref_cnt++;
 	}
 	realization(realization && r) noexcept
 	  : me(r.me) {
@@ -133,13 +134,15 @@ struct realization
 	}
 	explicit realization(realized<K> * r) noexcept
 	  : me(r) {
-		me->ref_cnt++;
+		if (me)
+			me->ref_cnt++;
 	}
 	realization & operator = (const realization & r) noexcept {
+		if (r.me)
+			r.me->ref_cnt++;
 		if (me && --me->ref_cnt == 0)
 			delete me;
 		me = r.me;
-		me->ref_cnt++;
 		return *this;
 	}
 	realization & operator = (realization && r) noexcept {
@@ -198,7 +201,13 @@ public:
 	house() noexcept
 	  : store(), dice() {
 	}
-	~house() = default;
+	~house() {
+		for (unsigned i = 0; i < store.length(); i++)
+			store[i].me->dealer = nullptr;
+	}
+	// The realizations point back at us, so we cannot be copied or moved.
+	house(const house &) = delete;
+	house & operator = (const house &) = delete;
 	randomvar<K> make_rv(const random & r);
 	randomvar<K> make_rv(distribution d, float m, float s);
 	template<typename T>
@@ -310,7 +319,8 @@ struct randomvar
 	randomvar() = delete;
 	randomvar(const randomvar & r) noexcept
 		: dealer(r.dealer), rv(r.rv) {
-		rv->ref_cnt++;
+		if (rv)
+			rv->ref_cnt++;
 	}
 	randomvar(randomvar && r) noexcept
 		: dealer(r.dealer), rv(r.rv) {
@@ -323,10 +333,12 @@ struct randomvar
 		rv->ref_cnt++;
 	}
 	randomvar & operator = (const randomvar & r) noexcept {
+		if (r.rv)
+			r.rv->ref_cnt++;
 		if (rv && --rv->ref_cnt == 0)
 			delete rv;
+		dealer = r.dealer;
 		rv = r.rv;
-		rv->ref_cnt++;
 		return *this;
 	}
 	randomvar & operator = (randomvar && r) noexcept {

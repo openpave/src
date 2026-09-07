@@ -133,8 +133,10 @@ public:
 
 protected:
 	dispatcher() noexcept = default;
-	dispatcher(dispatcher &&) noexcept = default;
-	dispatcher & operator = (dispatcher &&) noexcept = default;
+	// The removers held by our listeners point back at us, so we cannot
+	// be moved either.
+	dispatcher(dispatcher &&) = delete;
+	dispatcher & operator = (dispatcher &&) = delete;
 	~dispatcher() {
 		// Check that we are deleted last
 		assert(head == nullptr);
@@ -181,8 +183,9 @@ public:
 
 protected:
 	listener() noexcept = default;
-	listener(listener &&) noexcept = default;
-	listener & operator = (listener &&) noexcept = default;
+	// We own the list of sources, so cannot be moved either.
+	listener(listener &&) = delete;
+	listener & operator = (listener &&) = delete;
 	~listener() {
 		// Remove ourselves from any sources
 		source * s;
