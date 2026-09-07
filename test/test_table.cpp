@@ -103,6 +103,104 @@ test_table1()
 	(void)tbl2(keyA(2),ax2[2]);
 }
 
+static void
+check(bool ok, const char * what)
+{
+	if (!ok)
+		printf("Failed! (%s)\n",what);
+}
+
+// A value that points at itself, so the table cannot memmove() it.
+struct val {
+	double d;
+	val * me;
+	val(double v = 0.0) noexcept : d(v), me(this) {}
+	val(const val & v) noexcept : d(v.d), me(this) {}
+	val & operator = (const val & v) noexcept { d = v.d; return *this; }
+	bool ok() const noexcept { return (me == this); }
+};
+static_assert(!is_relocatable<val>::value,"val must not be relocatable");
+
+template<class T>
+static bool
+allok(const T & t)
+{
+	for (unsigned i = 0; i < t.length(); i++) {
+		if (!t[i].ok())
+			return false;
+	}
+	return true;
+}
+
+static void
+test_table2()
+{
+	// One axis, with the keys added out of order so that the sort order
+	// is not the insertion order.
+	const int d[5] = {3,1,4,0,2};
+	axis<int> ax;
+	for (unsigned i = 0; i < 5; i++)
+		ax.add(d[i]);
+	table<val,axis<int>> t1(ax);
+	check(t1.length() == 5 && allok(t1),"1d constructed");
+	for (int k = 0; k < 5; k++)
+		t1(k) = val(double(k));
+	ax.remove(2);
+	check(t1.length() == 4 && t1(0).d == 0.0 && t1(1).d == 1.0
+	   && t1(3).d == 3.0 && t1(4).d == 4.0 && allok(t1),"1d remove middle");
+	ax.remove(4);
+	check(t1.length() == 3 && t1(3).d == 3.0 && allok(t1),"1d remove last");
+	ax.remove(0);
+	check(t1.length() == 2 && t1(1).d == 1.0 && t1(3).d == 3.0 && allok(t1),
+		"1d remove first");
+	ax.add(2);
+	check(t1.length() == 3 && t1(1).d == 1.0 && t1(3).d == 3.0 && allok(t1),
+		"1d add after remove");
+
+	// Two independent axes: rows 0..2 and columns 0..3.
+	axis<int> ar, ac;
+	for (int i = 0; i < 3; i++)
+		ar.add(i);
+	for (int j = 0; j < 4; j++)
+		ac.add(j);
+	table<val,axis<int>,axis<int>> t2(ar,ac);
+	check(t2.length() == 12 && allok(t2),"2d constructed");
+	for (int i = 0; i < 3; i++)
+		for (int j = 0; j < 4; j++)
+			t2(i,j) = val(double(10*i+j));
+	bool good = true;
+	ac.remove(1);
+	for (int i = 0; i < 3; i++)
+		for (int j = 0; j < 4; j++)
+			if (j != 1 && t2(i,j).d != double(10*i+j))
+				good = false;
+	check(good && t2.length() == 9 && allok(t2),"2d remove column");
+	ar.remove(0);
+	for (int i = 1; i < 3; i++)
+		for (int j = 0; j < 4; j++)
+			if (j != 1 && t2(i,j).d != double(10*i+j))
+				good = false;
+	check(good && t2.length() == 6 && allok(t2),"2d remove row");
+	ac.remove(3);
+	for (int i = 1; i < 3; i++)
+		for (int j = 0; j < 3; j++)
+			if (j != 1 && t2(i,j).d != double(10*i+j))
+				good = false;
+	check(good && t2.length() == 4 && allok(t2),"2d remove last column");
+	ar.remove(2);
+	check(good && t2.length() == 2 && t2(1,0).d == 10.0 && t2(1,2).d == 12.0
+	   && allok(t2),"2d remove last row");
+	// Emptying one axis empties the table, but the other axis keeps its
+	// keys, so the table must come back at the right size.
+	ac.empty();
+	check(t2.length() == 0,"2d empty");
+	ac.add(5);
+	check(t2.length() == 1 && t2(1,5).d == 0.0 && allok(t2),"2d refill");
+	ar.add(7);
+	check(t2.length() == 2 && t2(7,5).d == 0.0 && allok(t2),"2d regrow");
+}
+
+
 int
 main()
 {
@@ -112,5 +210,7 @@ main()
 	test_axis2();
 	std::printf("Test Table 1:\n");
 	test_table1();
+	std::printf("Test Table 2:\n");
+	test_table2();
 	return 0;
 }

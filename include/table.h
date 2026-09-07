@@ -75,14 +75,18 @@ public:
 	table(As &...as)
 	  : axes(as...), buflen(0), blklen(DFLT_BLK), buffer(nullptr) {
 		const unsigned s = init(as...);
-		allocate(s); // Creates enough space
-		//copy(s,nullptr);   // Constructs the elements and increases size
+		allocate(s);
+		for (unsigned i = 0; i < s; i++)
+			initelem(i,nullptr);
 	}
 	~table() {
-		try {
-			allocate(0);
-		} catch (...) {}
+		allocate(0);
 	}
+	// We are registered with our axes, so cannot be copied or moved.
+	table(const table &) = delete;
+	table & operator = (const table &) = delete;
+	table(table &&) = delete;
+	table & operator = (table &&) = delete;
 	// Behave like an array. Zero indexed.
 	V & operator [] (unsigned p) const NOEXCEPT {
 #if defined(DEBUG)
@@ -116,6 +120,9 @@ public:
 private:
 	// The axes are stored in a tuple for ease of processing.
 	std::tuple<const As &...> axes;
+	// The size of each axis.  Note that these are numbered from the
+	// last axis, since init() counts down as it unpacks the parameter
+	// pack, so sizes[0] is the last axis and the fastest varying index.
 	unsigned sizes[sizeof...(As)];
 	// 1D storage for the data
 	unsigned buflen;           // The allocated buffer size...
@@ -124,9 +131,6 @@ private:
 		V _v;
 		_V() : _v() {}
 		explicit _V(const V & v) : _v(v) {}
-		operator V () const {
-			return _v;
-		}
 		void * operator new (size_t, void * p) noexcept {
 			return p;
 		}
@@ -144,7 +148,7 @@ private:
 		constexpr const unsigned d = sizeof...(Ks);
 		const unsigned s = ax.length();
 		listen(ax,channel<axis_message,unsigned>(
-			[=](axis_message e, unsigned p){
+			[this,d](axis_message e, unsigned p){
 				switch (e) {
 				case axis_message::add:
 					this->add(d,p);
@@ -153,7 +157,7 @@ private:
 					this->remove(d,p);
 					break;
 				case axis_message::empty:
-					this->empty();
+					this->empty(d);
 					break;
 				case axis_message::deleting:
 					throw std::runtime_error("Out of order destructors!");
@@ -215,10 +219,11 @@ private:
 		buffer = temp;
 		buflen = b;
 	}
-	void empty() {
+	// Empty the table when axis d has been emptied.  The other axes
+	// still have their keys, so keep their sizes.
+	void empty(unsigned d) {
 		allocate(0);
-		for (unsigned i = 0; i < sizeof...(As); i++)
-			sizes[i] = 0;
+		sizes[d] = 0;
 	}
 	// Construct an element in place, from v if given.
 	void initelem(unsigned i, const V * v) {
@@ -227,10 +232,6 @@ private:
 		else
 			new(&buffer[i]) _V();
 	}
-	//void copy(unsigned s, const V * v) {
-	//	for (unsigned i = 0; i < s; i++)
-	//		initelem(len++,(v ? &v[i] : nullptr));
-	//}
 	// Add an element at position p.
 	void add(unsigned d, unsigned p, const V * v = nullptr) {
 		const unsigned bs = length(d);
