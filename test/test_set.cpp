@@ -27,6 +27,7 @@
 **************************************************************************/
 
 #define TEST_TREES
+#include "list.h"
 #include "mathplus.h"
 #include "set.h"
 #include "tree.h"
@@ -342,6 +343,179 @@ test_set6b()
 	printf("\n");
 }
 
+static int live = 0;
+
+static void
+check(bool ok, const char * what)
+{
+	if (!ok)
+		printf("Failed! (%s)\n",what);
+}
+
+struct selem : public listelement_s<selem> {
+	int i;
+	selem(int s, selem * n = nullptr)
+	  : listelement_s<selem>(n), i(s) { live++; }
+	~selem() { live--; }
+	selem * getnext() const { return next; }
+};
+struct slist : public list_single<selem> {
+	using list_single<selem>::insert;
+	using list_single<selem>::remove;
+	using list_single<selem>::pop;
+	using list_single<selem>::isempty;
+	using list_single<selem>::length;
+	selem * head() const { return next; }
+};
+
+struct delem : public listelement_d<delem> {
+	int i;
+	delem(delem * p, delem * n, int s)
+	  : listelement_d<delem>(p,n), i(s) { live++; }
+	~delem() { live--; }
+	delem * getprev() const { return prev; }
+	delem * getnext() const { return next; }
+};
+struct dlist : public list_double<delem> {
+	using list_double<delem>::insert;
+	using list_double<delem>::remove;
+	using list_double<delem>::pop;
+	using list_double<delem>::length;
+	using list_double<delem>::empty;
+	delem * head() const { return first; }
+	delem * tail() const { return last; }
+};
+
+struct olist;
+struct oelem : public listelement_o<olist,oelem> {
+	int i;
+	oelem(olist * o, oelem * p, oelem * n, int s)
+	  : listelement_o<olist,oelem>(o,p,n), i(s) { live++; }
+	~oelem() { live--; }
+	using listelement_o<olist,oelem>::position;
+	olist * getowner() const { return owner; }
+};
+struct olist : public list_owned<olist,oelem> {
+	using list_owned<olist,oelem>::insert;
+	using list_owned<olist,oelem>::remove;
+	using list_owned<olist,oelem>::pop;
+	using list_owned<olist,oelem>::length;
+	oelem * head() const { return first; }
+	oelem * tail() const { return last; }
+	friend class listelement_o<olist,oelem>;
+};
+
+static void
+test_list1()
+{
+	slist a;
+	a.insert(new selem(1));
+	a.insert(new selem(2));
+	a.insert(new selem(3));
+	check(a.length() == 3,"insert");
+	selem * t = a.remove();
+	check(t != nullptr && t->i == 3 && a.length() == 2,"remove tail");
+	delete t;
+	selem * m = a.head()->getnext();
+	check(a.remove(m) == m && a.length() == 1 && a.head()->i == 1,
+		"remove middle");
+	delete m;
+	selem * h = new selem(0,a.head());
+	check(a.insert(h) == h && a.head() == h && a.length() == 2,
+		"insert head");
+	check(a.pop() == h,"pop");
+	delete h;
+	slist b;
+	b.insert(new selem(9));
+	b = std::move(a);
+	check(b.length() == 1 && b.head()->i == 1 && a.length() == 0,
+		"move assign");
+	slist & r = b;
+	b = std::move(r);
+	check(b.length() == 1,"self assign");
+	while (!b.isempty())
+		delete b.pop();
+	check(b.pop() == nullptr && b.remove() == nullptr,"empty pop");
+	t = new selem(7);
+	try {
+		b.remove(t);
+		check(false,"remove missing");
+	} catch (const std::runtime_error &) {
+	}
+	delete t;
+	check(live == 0,"leak");
+}
+
+static void
+test_list2()
+{
+	{
+		dlist a;
+		delem * d1 = a.insert(new delem(nullptr,nullptr,1));
+		delem * d2 = a.insert(new delem(d1,nullptr,2));
+		delem * d3 = a.insert(new delem(d2,nullptr,3));
+		check(a.length() == 3 && a.head() == d1 && a.tail() == d3,"insert");
+		check(a.remove(d2) == d2 && a.length() == 2
+		   && d1->getnext() == d3 && d3->getprev() == d1,"remove middle");
+		delete d2;
+		check(a.pop() == d1 && a.length() == 1
+		   && a.head() == d3 && a.tail() == d3,"pop");
+		delete d1;
+		dlist b;
+		b.insert(new delem(nullptr,nullptr,9));
+		b = std::move(a);
+		check(b.length() == 1 && b.head() == d3 && a.length() == 0,
+			"move assign");
+		dlist & r = b;
+		b = std::move(r);
+		check(b.length() == 1,"self assign");
+		b.empty();
+		check(b.length() == 0 && b.tail() == nullptr,"empty");
+	}
+	check(live == 0,"leak");
+}
+
+static void
+test_list3()
+{
+	{
+		olist a;
+		oelem * e1 = new oelem(&a,nullptr,nullptr,1);
+		oelem * e2 = new oelem(&a,e1,nullptr,2);
+		check(a.length() == 2 && e2->position() == 1,"construct");
+		olist b(std::move(a));
+		check(a.length() == 0 && b.length() == 2
+		   && b.head()->getowner() == &b && b.tail()->getowner() == &b,
+			"move");
+		olist c;
+		new oelem(&c,nullptr,nullptr,9);
+		c = std::move(b);
+		check(live == 2 && c.length() == 2 && b.length() == 0
+		   && c.head()->getowner() == &c && c.tail()->getowner() == &c,
+			"move assign");
+		olist & r = c;
+		c = std::move(r);
+		check(c.length() == 2,"self assign");
+		delete c.head();
+		check(c.length() == 1 && c.head() == e2 && c.tail() == e2,
+			"delete linked");
+		oelem * e = c.remove();
+		check(e == e2 && e->getowner() == nullptr && c.length() == 0,
+			"remove");
+		oelem * e3 = new oelem(&c,nullptr,nullptr,3);
+		delete e;
+		check(c.length() == 1 && c.head() == e3 && c.tail() == e3,
+			"delete detached");
+		check(c.pop() == e3 && e3->getowner() == nullptr && c.length() == 0,
+			"pop");
+		c.insert(e3);
+		check(e3->getowner() == &c && c.length() == 1 && c.tail() == e3
+		   && e3->position() == 0,"insert");
+	}
+	check(live == 0,"leak");
+}
+
+
 int
 main()
 {
@@ -366,5 +540,11 @@ main()
 	test_set6a();
 	printf("\nTest 6b:\n");
 	test_set6b();
+	printf("\nTest 7a:\n");
+	test_list1();
+	printf("\nTest 7b:\n");
+	test_list2();
+	printf("\nTest 7c:\n");
+	test_list3();
 	return 0;
 }

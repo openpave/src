@@ -49,7 +49,9 @@
 #ifndef __LIST_H
 #define __LIST_H
 
+#include <cassert>
 #include <stdexcept>
+#include <utility>
 
 namespace OP {
 
@@ -71,14 +73,14 @@ class listelement_s {
 protected:
 	T * next;                   // The next element.
 
-	listelement_s(T * n = nullptr)
+	listelement_s(T * n = nullptr) noexcept
 	  : next(n) {
 	}
 	listelement_s(const listelement_s &) = delete;
 	listelement_s & operator = (const listelement_s &) = delete;
 	listelement_s(listelement_s &&) = delete;
 	listelement_s & operator = (listelement_s &&) = delete;
-	~listelement_s() {
+	~listelement_s() noexcept {
 	}
 
 	friend class list_single<T>;
@@ -95,36 +97,36 @@ protected:
 	T * next;                   // The head of the list.
 
 	// All lists start empty...
-	list_single()
+	list_single() noexcept
 	  : next(nullptr) {
 	}
 	list_single(const list_single &) = delete;
 	list_single & operator = (const list_single &) = delete;
 	// We just need to move the head to steal the chain.
-	list_single(list_single && e)
+	list_single(list_single && e) noexcept
 	  : next(e.next) {
 		e.next = nullptr;
 	}
-	list_single & operator = (list_single && e) {
-		next = e.next;
-		e.next = nullptr;
+	list_single & operator = (list_single && e) noexcept {
+		if (this == &e)
+			return *this;
+		empty();
+		std::swap(next,e.next);
 		return *this;
 	}
-	~list_single() {
+	~list_single() noexcept {
 		empty();
 	}
 
 	// Insert an element at the end.
-	T * insert(T * e) {
+	T * insert(T * e) noexcept {
 		if (e == nullptr)
 			return e;          // Pass-through allocation failure
-		T ** t = &next, ** l = &next;
+		T ** t = &next;
 		while (*t != nullptr) {
-			if (e->next != nullptr && e->next == *t) {
-				(*l)->next = e;
-				return e;
-			} else
-				l = t, t = &((*t)->next);
+			if (e->next != nullptr && e->next == *t)
+				return *t = e;
+			t = &((*t)->next);
 		}
 		return *t = e;
 	}
@@ -133,16 +135,20 @@ protected:
 		T ** t = &next, ** l = &next;
 		while (*t != nullptr) {
 			if (e != nullptr && *t == e) {
-				*l = e->next;
+				*t = e->next;
 				e->next = nullptr;
 				return e;
 			} else
 				l = t, t = &((*t)->next);
 		}
-		return *l;
+		if (e != nullptr)
+			throw std::runtime_error("Element not found in list!");
+		if ((e = *l) != nullptr)
+			*l = nullptr;
+		return e;
 	}
 	// Push a new element as the head
-	T * push(T * e) {
+	T * push(T * e) noexcept {
 		if (e == nullptr)
 			return e;          // Pass-through allocation failure
 		T ** t = &(e->next);
@@ -152,18 +158,20 @@ protected:
 		return e;
 	}
 	// Remove the head element (but don't delete it)
-	T * pop() {
+	T * pop() noexcept {
 		T * e = next;
+		if (e == nullptr)
+			return e;
 		next = e->next;
 		e->next = nullptr;
 		return e;
 	}
 	// Check in the list is empty.
-	bool isempty() const {
+	bool isempty() const noexcept {
 		return (next == nullptr ? true : false);
 	}
 	// Figure out the length of the list.
-	unsigned length() const {
+	unsigned length() const noexcept {
 		unsigned s = 0;
 		T * t = next;
 		while (t != nullptr)
@@ -171,7 +179,7 @@ protected:
 		return s;
 	}
 	// Sometimes you just need to start a new list.
-	void empty() {
+	void empty() noexcept {
 		while (!isempty())
 			delete pop();
 	}
@@ -216,7 +224,7 @@ protected:
 	listelement_d(listelement_d && e) = delete;
 	listelement_d & operator = (listelement_d && e) = delete;
 	// Unlink ourselves from the list before we die...
-	~listelement_d() {
+	~listelement_d() noexcept {
 		if (prev != nullptr)
 			prev->next = next;
 		if (next != nullptr)
@@ -248,9 +256,12 @@ protected:
 	  : first(e.first), last(e.last) {
 		e.first = e.last = nullptr;
 	}
-	list_double & operator = (list_double && e) {
-		first = e.first, last = e.last;
-		e.first = e.last = nullptr;
+	list_double & operator = (list_double && e) noexcept {
+		if (this == &e)
+			return *this;
+		empty();
+		std::swap(first,e.first);
+		std::swap(last,e.last);
 		return *this;
 	}
 	~list_double() noexcept {
@@ -292,11 +303,11 @@ protected:
 		if (e->prev == nullptr)
 			this->first = e->next;
 		else
-			e->prev->next = this->next;
+			e->prev->next = e->next;
 		if (e->next == nullptr)
 			this->last = e->prev;
 		else
-			e->next->prev = this->prev;
+			e->next->prev = e->prev;
 		e->next = nullptr;
 		e->prev = nullptr;
 		return e;
@@ -330,8 +341,12 @@ protected:
 	}
 	// Sometimes you just need to start a new list.
 	void empty() noexcept {
-		while (first != nullptr)
+		while (first != nullptr) {
+			T * n = first->next;
 			delete first;
+			first = n;
+		}
+		last = nullptr;
 	}
 };
 
@@ -387,8 +402,9 @@ protected:
 	unsigned position() const noexcept {
 		unsigned s = 0;
 		T * t = owner->first;
-		while (static_cast<listelement_o *>(t) != this)
+		while (t != nullptr && static_cast<listelement_o *>(t) != this)
 			s++, t = t->next;
+		assert(t != nullptr);
 		return s;
 	}
 
@@ -428,8 +444,31 @@ protected:
 			t->owner = static_cast<O *>(this);
 			t = t->next;
 		}
+		return *this;
 	}
 	~list_owned() noexcept {
+	}
+
+	// Keep the owner in step with membership.
+	T * insert(T * e) {
+		if ((e = list_double<T>::insert(e)) != nullptr)
+			static_cast<listelement_o<O,T> *>(e)->owner
+				= static_cast<O *>(this);
+		return e;
+	}
+	T * push(T * e) {
+		if ((e = list_double<T>::push(e)) != nullptr)
+			static_cast<listelement_o<O,T> *>(e)->owner
+				= static_cast<O *>(this);
+		return e;
+	}
+	T * remove(T * e = nullptr) noexcept {
+		if ((e = list_double<T>::remove(e)) != nullptr)
+			static_cast<listelement_o<O,T> *>(e)->owner = nullptr;
+		return e;
+	}
+	T * pop() noexcept {
+		return remove(first);
 	}
 
 	friend class listelement_o<O,T>;
