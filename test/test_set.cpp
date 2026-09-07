@@ -253,34 +253,6 @@ test_set4()
 }
 
 static void
-test_set5()
-{
-	BST<key,value> bst;
-
-	unsigned i, l = 1;
-	oset<double> t(0,N);
-	while (l-- > 0) {
-		printf(".");
-		fflush(NULL);
-		for (i = 0; i < N; i++) {
-			int s = int(floor(RAND(0,N)));
-			double v = double(i);
-			printf("Inserting %d: %f\n",s,v);
-			bst.insert(key(s),value(v));
-			printf("Dumping:\n");
-			bst.print();
-			printf("\n");
-		}
-		//bst.print();
-		//for (i = 0; i < N; i++) {
-		//	bst.remove(key(i));
-		//}
-		//bst.print();
-	}
-	printf("\n");
-}
-
-static void
 test_set6a()
 {
 	ktree_llrb<key,pair> bst;
@@ -289,19 +261,30 @@ test_set6a()
 	while (l-- > 0) {
 		fflush(NULL);
 		for (i = 0; i < N; i++) {
-			int s = int(floor(RAND(0,N)));
+			int s = int(floor(RAND(0,10*N)));
 			double v = double(i);
 			printf("Inserting %d: %f\n",s,v);
 			bst.add(pair(s,v));
-			printf("Dumping:\n");
+			printf("Dumping: %u\n",bst.length());
 			bst.print();
 			printf("\n");
 		}
-		//bst.print();
-		//for (i = 0; i < N; i++) {
-		//	bst.remove(key(i));
-		//}
-		//bst.print();
+		for (i = 0; i < bst.length(); i++) {
+			key k = bst[i];
+			if (bst.getposition(k) != i)
+				printf("ooops\n");
+		}
+		for (i = 0; i < bst.length(); i++) {
+			key k = bst.getatorder(i);
+			if (bst.getorderof(k) != i)
+				printf("ooops\n");
+		}
+		for (i = 0; bst.length() > 0 && i < N; i++) {
+			bst.remove(key(bst[0]));
+			printf("Dumping: %u\n",bst.length());
+			bst.print();
+			printf("\n");
+		}
 	}
 	printf("\n");
 }
@@ -516,6 +499,55 @@ test_list3()
 }
 
 
+template<class T>
+static T
+make_tree()
+{
+	T t;
+	t.add(pair(2,2.0));
+	t.add(pair(1,1.0));
+	t.add(pair(3,3.0));
+	return t;
+}
+
+template<class T>
+static void
+test_tree1()
+{
+	T a = make_tree<T>();
+	check(a.length() == 3 && a.getorderof(key(1)) == 0
+	   && a.getorderof(key(3)) == 2,"return by value");
+	T b(a);
+	check(b.length() == 3 && b.haskey(key(2)) && a.length() == 3,"copy");
+	T c;
+	c.add(pair(9,9.0));
+	c = a;
+	check(c.length() == 3 && !c.haskey(key(9)) && c.haskey(key(2)),
+		"copy assign");
+	T & r = c;
+	c = r;
+	check(c.length() == 3 && c.haskey(key(2)),"self assign");
+	T d(std::move(a));
+	check(d.length() == 3 && a.length() == 0,"move");
+	b.remove(key(1));
+	b = std::move(d);
+	check(b.length() == 3 && b.haskey(key(1)),"move assign");
+	T & s = b;
+	b = std::move(s);
+	check(b.length() == 3,"self move");
+	b.remove(key(2));
+	check(b.length() == 2 && !b.haskey(key(2)) && b.getatorder(1).i == 3,
+		"remove");
+	b.remove(key(7));
+	check(b.length() == 2,"remove missing");
+	for (int i = 0; i < 4*N; i++)
+		b.add(pair(int(floor(RAND(0,10*N))),double(i)));
+	while (b.length() > 0)
+		b.remove(key(b.getatorder(b.length()/2)));
+	check(b.length() == 0,"empty");
+}
+
+
 int
 main()
 {
@@ -534,8 +566,6 @@ main()
 	printf("\nTest 4:\n");
 	test_set4();
 	printf("\n");
-	printf("\nTest 5:\n");
-	test_set5();
 	printf("\nTest 6a:\n");
 	test_set6a();
 	printf("\nTest 6b:\n");
@@ -546,5 +576,9 @@ main()
 	test_list2();
 	printf("\nTest 7c:\n");
 	test_list3();
+	printf("\nTest 8a:\n");
+	test_tree1<ktree_avl<key,pair>>();
+	printf("\nTest 8b:\n");
+	test_tree1<ktree_llrb<key,pair>>();
 	return 0;
 }

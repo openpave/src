@@ -50,203 +50,6 @@
 namespace OP {
 
 /*
- * struct BST
- *
- * A basic implementation of a left-leaning red/black binary search tree,
- * using individual allocations for each node.  Not very fancy, mostly here
- * to understand how the other trees work...  Will be removed.
- *
- * http://www.cs.princeton.edu/~rs/talks/LLRB/RedBlack.pdf
- */
-template<class K, class V>
-struct BST
-{
-	BST() noexcept
-	  : root(nullptr) {
-	}
-	BST(const BST &) = delete;
-	BST & operator = (const BST &) = delete;
-	~BST() {
-		delete root;
-	}
-	V * get(const K & k) noexcept {
-		node * x = root;
-		while (x != nullptr) {
-			if (k == x->key)
-				return &(x->value);
-			else if (k < x->key)
-				x = x->left;
-			else
-				x = x->right;
-		}
-		return nullptr;
-	}
-	void insert(const K & k, const V & v) {
-		bool add = false;
-		root = insert(root,k,v,&add);
-		root->red = false;
-	}
-	void remove(const K & k) noexcept {
-		if (root == nullptr)
-			return;
-		root = remove(root,k);
-		if (root != nullptr)
-			root->red = false;
-	}
-#ifdef TEST_TREES
-	void print() {
-		if (root == nullptr)
-			printf("Empty!\n");
-		else
-			print(0,0,root);
-	}
-#endif
-
-private:
-	struct node {
-		K key;
-		V value;
-		unsigned order;
-		node * left, * right;
-		bool red;
-		node(const K & k, const V & v) noexcept
-		  : key(k), value(v), order(0), left(nullptr), right(nullptr),
-		    red(true) {
-		}
-		~node() {
-			delete left;
-			delete right;
-		}
-	} * root;
-
-	node * insert(node * h, const K & k, const V & v, bool * o) {
-		// If we're zero that means we need to make a new node...
-		if (h == nullptr) {
-			*o = true;
-			return new node(k,v);
-		}
-		// Split double reds on the way down.
-		if (h->left != nullptr && h->left->red) {
-			if (h->left->left != nullptr && h->left->left->red) {
-				h = rotR(h);
-				h->left->red = false;
-			}
-		}
-		if (k == h->key)
-			// Key already exists, so replace.
-			h->value = v;
-		else if (k < h->key) {
-			// Re-root insert into left tree.
-			h->left = insert(h->left,k,v,o);
-			if (*o)
-				h->order++;
-		} else {
-			// Or right tree.
-			h->right = insert(h->right,k,v,o);
-		}
-		if (h->right != nullptr && h->right->red)
-			h = leanLeft(h);
-		return h;
-	}
-	node * rotL(node * h) noexcept {
-		node * x = h->right;
-		h->right = x->left;
-		x->left = h;
-		x->order += h->order + 1;
-		return x;
-	}
-	node * rotR(node * h) noexcept {
-		node * x = h->left;
-		h->left = x->right;
-		x->right = h;
-		h->order -= x->order + 1;
-		return x;
-	}
-	node * leanLeft(node * h) noexcept {
-		h = rotL(h);
-		h->red = h->left->red;
-		h->left->red = true;
-		return h;
-	}
-	node * leanRight(node * h) noexcept {
-		h = rotR(h);
-		h->red = h->right->red;
-		h->right->red = true;
-		return h;
-	}
-	node * remove(node * h, const K & k) noexcept {
-		if (k < h->key) {
-			// If K is missing do nothing.
-			if (h->left == nullptr)
-				return h;
-			// move red left is needed.
-			if (!h->left->red
-			 && (h->left->left == nullptr || !h->left->left->red)) {
-				h->red = false;
-				h->left->red = true;
-				if (h->right->left != nullptr && h->right->left->red) {
-					h->right = rotR(h->right);
-					h = rotL(h);
-				} else
-					h->right->red = true;
-			}
-			// Re-root delete in left branch.
-			h->left = remove(h->left,k);
-		} else {
-			// Lean red links right going down.
-			if (h->left != nullptr && h->left->red)
-				h = leanRight(h);
-			// We've found our node, and it's a leaf.
-			if (k == h->key && h->right == nullptr) {
-				delete h;
-				return nullptr;
-			}
-			// Push red right going down.
-			if (!h->right->red
-			 && (h->right->left == nullptr || !h->right->left->red)) {
-				h->red = false;
-				h->right->red = true;
-				if (h->left->left != nullptr && h->left->left->red) {
-					h = rotR(h);
-					h->red = true;
-					h->left->red = false;
-				} else
-					h->left->red = true;
-			}
-			// We've found our node, but it's not a leaf...
-			// Replace it with the minimum right node and
-			// then remove that node...
-			if (k == h->key) {
-				node * x = h->right;
-				while (x->left != nullptr)
-					x = x->left;
-				h->key = x->key;
-				h->value = x->value;
-				h->right = remove(h->right,x->key);
-			} else
-				// Look on the right.
-				h->right = remove(h->right,k);
-		}
-		// fixed up right leaning reds on the way up.
-		if (h->right != nullptr && h->right->red)
-			h = leanLeft(h);
-		return h;
-	}
-#ifdef TEST_TREES
-	void print(int level, unsigned order, node * h) {
-		if (h->right != nullptr)
-			print(level+1,order+h->order+1,h->right);
-		printf("(%u %u %u) ",order,h->order,order+h->order);
-		for (int i = 0; i < level; i++)
-			printf(" ");
-		printf("%d: %f %s\n",h->key.i,h->value.d,(h->red?"RED  ":"BLACK"));
-		if (h->left != nullptr)
-			print(level+1,order,h->left);
-	}
-#endif
-};
-
-/*
  * class tree - Tree base class
  *
  * This class provides the basic working for the rest of the tree classes,
@@ -472,13 +275,13 @@ protected:
 	  : block(b > 1 ? b : 1) {
 	}
 	// Copy constructor.
-	explicit tree(const tree & t)
+	tree(const tree & t)
 	  : block(t.block) {
 		allocate(t.size);
 		// The other real tree is responsible for the copy.
 	}
 	// Move constructor.
-	explicit tree(tree && t) noexcept
+	tree(tree && t) noexcept
 	  : size(t.size), buffer(t.buffer), root(t.root), value(t.value),
 		block(t.block) {
 		t.size = 0;
@@ -552,9 +355,144 @@ protected:
 	unsigned new_weight(unsigned r) const noexcept {
 		return weight(value[r].left)+weight(value[r].right)+1;
 	}
+	// Rotate the sub-tree rooted at r left or right.  These maintain the
+	// weights, and then let the derived class fix up its own data.
+	void rotate_left(unsigned & r) noexcept {
+		unsigned x = value[r].right;
+		value[r].right = value[x].left;
+		value[r].weight -= weight(x)-weight(value[x].left);
+		self().fix(r);
+		value[x].weight += weight(r)-weight(value[x].left);
+		value[x].left = r;
+		self().fix(x);
+		r = x;
+	}
+	void rotate_right(unsigned & r) noexcept {
+		unsigned x = value[r].left;
+		value[r].left = value[x].right;
+		value[r].weight -= weight(x)-weight(value[x].right);
+		self().fix(r);
+		value[x].weight += weight(r)-weight(value[x].right);
+		value[x].right = r;
+		self().fix(x);
+		r = x;
+	}
+	// Append a node to the sub-tree rooted at r.  The position in value[]
+	// is returned in p.  The derived class rebalances on the way back up.
+	void append(unsigned & r, _V && v, unsigned * p) {
+		// If we're UINT_MAX that means we need to make a new node...
+		if (r == UINT_MAX) {
+			*p = r = insert(std::move(v));
+		} else {
+			const int cmp = value[r].compare(v);
+			if (cmp == 0) {
+				// Key already exists, so replace.
+				value[*p = r]._v = std::move(v._v);
+				return;
+			} else if (cmp < 0)
+				append(value[r].left,std::move(v),p);
+			else
+				append(value[r].right,std::move(v),p);
+			if (*p != UINT_MAX) {
+				value[r].weight = new_weight(r);
+				self().fix(r);
+			}
+		}
+		self().rebalance(r);
+	}
+	// Remove the node with key k from the sub-tree rooted at r.  The old
+	// position in value[] is returned in p (UINT_MAX if not found), and
+	// must be expunged by the caller.
+	void remove(unsigned & r, const K & k, unsigned * p) {
+		if (r == UINT_MAX)
+			return;
+		int cmp = value[r].compare(k);
+		// Let the derived class fix things up on the way down.  This can
+		// re-root the sub-tree, so we need to compare again if it does.
+		const unsigned o = r;
+		self().descend(r,cmp);
+		if (r != o)
+			cmp = value[r].compare(k);
+		if (cmp == 0) {
+			// We've found our node, and it has no right sub-tree.
+			if (value[r].right == UINT_MAX) {
+				*p = r, r = value[r].left, value[*p].left = UINT_MAX;
+				return;
+			}
+			// We've found our node, but it's not a leaf. Swap it with
+			// the minimum right node and then remove that node...
+			unsigned x = value[r].right;
+			while (value[x].left != UINT_MAX)
+				x = value[x].left;
+			std::swap(value[r]._v,value[x]._v);
+			remove(value[r].right,k,p);
+		} else if (cmp < 0)
+			remove(value[r].left,k,p);
+		else
+			remove(value[r].right,k,p);
+		if (*p != UINT_MAX) {
+			value[r].weight = new_weight(r);
+			self().fix(r);
+		}
+		self().rebalance(r);
+	}
+
+public:
+	// Add a node, replacing the value if the key already exists.
+	template<typename KK = K, typename VV = V,
+		typename = typename std::enable_if<merged_v<KK,VV>::value>::type>
+	void add(const V & v) {
+		add_node(_V(v));
+	}
+	template<typename KK = K, typename VV = V,
+		typename = typename std::enable_if<!merged_v<KK,VV>::value>::type>
+	void add(const K & k, const V & v) {
+		add_node(_V(k,v));
+	}
+	template<typename KK = K, typename VV = V,
+		typename = typename std::enable_if<merged_v<KK,VV>::value>::type>
+	void add(V && v) {
+		add_node(_V(std::move(v)));
+	}
+	template<typename KK = K, typename VV = V,
+		typename = typename std::enable_if<!merged_v<KK,VV>::value>::type>
+	void add(K && k, V && v) {
+		add_node(_V(std::move(k),std::move(v)));
+	}
+	// Remove a node.  Does nothing if the key is not in the tree.
+	void remove(const K & k) {
+		unsigned p = UINT_MAX;
+		// The derived class may assume the key exists on the way down.
+		if (!haskey(k))
+			return;
+		remove(root,k,&p);
+		if (p == UINT_MAX)
+			return;
+		expunge(p);
+		allocate(size);
+#ifdef TEST_TREES
+		self().check();
+#endif
+	}
+
+protected:
+	void add_node(_V && v) {
+		unsigned p = UINT_MAX;
+		allocate(size+1);
+		append(root,std::move(v),&p);
+		allocate(size);
+#ifdef TEST_TREES
+		self().check();
+#endif
+	}
 
 private:
 	unsigned block;            // The minimum block size.
+	// The derived class provides node_base, descend(), fix() and
+	// rebalance(), and check() when testing.
+	N<K,V> & self() noexcept {
+		return static_cast<N<K,V> &>(*this);
+	}
 	// Calculate the buffer size.
 	unsigned bufsize(unsigned s) noexcept {
 		while (s > 8*block)
@@ -593,33 +531,36 @@ protected:
 	using tree<K,V,OP::ktree_avl>::root;
 	using tree<K,V,OP::ktree_avl>::size;
 	using tree<K,V,OP::ktree_avl>::allocate;
-	using tree<K,V,OP::ktree_avl>::insert;
-	using tree<K,V,OP::ktree_avl>::expunge;
+	using tree<K,V,OP::ktree_avl>::append;
 	using tree<K,V,OP::ktree_avl>::weight;
-	using tree<K,V,OP::ktree_avl>::new_weight;
+	using tree<K,V,OP::ktree_avl>::rotate_left;
+	using tree<K,V,OP::ktree_avl>::rotate_right;
 
 public:
 	// Make one...
-	ktree_avl(unsigned b = DFLT_BLK) noexcept
+	explicit ktree_avl(unsigned b = DFLT_BLK) noexcept
 	  : tree<K,V,OP::ktree_avl>(b) {
 	}
 	// Copy constructor.
-	explicit ktree_avl(const ktree_avl & t)
+	ktree_avl(const ktree_avl & t)
 	  : tree<K,V,OP::ktree_avl>(t) {
 		unsigned p = UINT_MAX;
 		for (unsigned i = 0; i < t.size; i++)
 			append(root,_V(t.value[i]),&p);
 	}
 	// Move constructor.
-	explicit ktree_avl(ktree_avl && t) noexcept
+	ktree_avl(ktree_avl && t) noexcept
 	  : tree<K,V,OP::ktree_avl>(std::move(t)) {
 	}
 	ktree_avl & operator = (const ktree_avl & t) {
+		if (this == &t)
+			return *this;
 		allocate(0);
 		allocate(t.size);
 		unsigned p = UINT_MAX;
 		for (unsigned i = 0; i < t.size; i++)
 			append(root,_V(t.value[i]),&p);
+		return *this;
 	}
 	ktree_avl & operator = (ktree_avl && t) noexcept {
 		tree<K,V,OP::ktree_avl>::operator=(std::move(t));
@@ -628,66 +569,8 @@ public:
 	// Clean up
 	~ktree_avl() {
 	}
-	// Add a node.  Returns the new position in value (usually == size)
-	template<typename KK = K, typename VV = V,
-		typename = typename std::enable_if<merged_v<KK,VV>::value>::type>
-	void add(const V & v) {
-		unsigned p = UINT_MAX;
-		allocate(size+1);
-		append(root,_V(v),&p);
-		allocate(size);
 #ifdef TEST_TREES
-		assert_avl();
-#endif
-	}
-	template<typename KK = K, typename VV = V,
-		typename = typename std::enable_if<!merged_v<KK,VV>::value>::type>
-	void add(const K & k, const V & v) {
-		unsigned p = UINT_MAX;
-		allocate(size+1);
-		append(root,_V(k,v),&p);
-		allocate(size);
-#ifdef TEST_TREES
-		assert_avl();
-#endif
-	}
-	// Add a node.  Returns the new position in value (usually == size)
-	template<typename KK = K, typename VV = V,
-		typename = typename std::enable_if<merged_v<KK,VV>::value>::type>
-	void add(V && v) {
-		unsigned p = UINT_MAX;
-		allocate(size+1);
-		append(root,_V(std::move(v)),&p);
-		allocate(size);
-#ifdef TEST_TREES
-		assert_avl();
-#endif
-	}
-	template<typename KK = K, typename VV = V,
-		typename = typename std::enable_if<!merged_v<KK,VV>::value>::type>
-	void add(K && k, V && v) {
-		unsigned p = UINT_MAX;
-		allocate(size+1);
-		append(root,_V(std::move(k),std::move(v)),&p);
-		allocate(size);
-#ifdef TEST_TREES
-		assert_avl();
-#endif
-	}
-	// Remove a node.  Returns the old position in value
-	void remove(const K & k) {
-		unsigned p = UINT_MAX;
-		remove(root,k,&p);
-		if (p == UINT_MAX)
-			return;
-		expunge(p);
-		allocate(size);
-#ifdef TEST_TREES
-		assert_avl();
-#endif
-	}
-#ifdef TEST_TREES
-	void assert_avl() {
+	void check() {
 		int h;
 		unsigned s = 0;
 		assert_avl(root,&h,&s);
@@ -719,77 +602,17 @@ private:
 	int new_height(unsigned r) const noexcept {
 		return std::max(height(value[r].left),height(value[r].right))+1;
 	}
-	void append(unsigned & r, _V && v, unsigned * p) {
-		// If we're UINT_MAX that means we need to make a new node...
-		if (r == UINT_MAX) {
-			*p = r = insert(std::move(v));
-			return;
-		}
-#ifdef TEST_TREES
-		printf("Append @%d before:\n",r);
-		print();
-#endif
-		const int cmp = value[r].compare(v);
-		if (cmp == 0) {
-			value[*p = r]._v = std::move(v._v);
-			return;
-		} else if (cmp < 0)
-			append(value[r].left,std::move(v),p);
-		else
-			append(value[r].right,std::move(v),p);
-		if (*p != UINT_MAX) {
-			value[r].weight = new_weight(r);
-			value[r].height = new_height(r);
-		}
-		rebalance(r);
-#ifdef TEST_TREES
-		printf("Append @%d after:\n",r);
-		print();
-#endif
+	// Nothing to do on the way down.
+	void descend(unsigned &, int) noexcept {
 	}
-	void remove(unsigned & r, const K & k, unsigned * p) {
-		if (r == UINT_MAX)
-			return; // XXX throw?
-#ifdef TEST_TREES
-		printf("Remove @%d before:\n",r);
-		print();
-#endif
-		const int cmp = value[r].compare(k);
-		if (cmp == 0) {
-			// We've found our node, and it's a leaf.
-			if (value[r].right == UINT_MAX) {
-				*p = r, r = value[r].left, value[*p].left = UINT_MAX;
-				return;
-			}
-			// We've found our node, but it's not a leaf. Swap it with
-			// the minimum right node and then remove that node...
-			unsigned x = value[r].right;
-			while (value[x].left != UINT_MAX)
-				x = value[x].left;
-			std::swap(value[r]._v,value[x]._v);
-			remove(value[r].right,k,p);
-		} else if (cmp < 0)
-			remove(value[r].left,k,p);
-		else
-			remove(value[r].right,k,p);
-		if (*p != UINT_MAX) {
-			value[r].weight = new_weight(r);
-			value[r].height = new_height(r);
-		}
-#ifdef TEST_TREES
-		printf("Remove @%d after:\n",r);
-		print();
-#endif
-		rebalance(r);
-		return;
+	// Called by the tree when the children of r have changed.
+	void fix(unsigned r) noexcept {
+		value[r].height = new_height(r);
 	}
+	// Called by the tree on the way back up from an append or remove.
 	void rebalance(unsigned & r) noexcept {
 		if (r == UINT_MAX || value[r].height < 2)
 			return;
-#ifdef TEST_TREES
-		printf("Rebalance @%d before:\n",r);
-		print();
-#endif
 		const int b = balance(r);
 		if (b < -1) {
 			if (balance(value[r].left) > 0)
@@ -800,34 +623,6 @@ private:
 				rotate_right(value[r].right);
 			rotate_left(r);
 		}
-#ifdef TEST_TREES
-		printf("Rebalance @%d after:\n",r);
-		print();
-		int h;
-		unsigned s = 0;
-		assert_avl(r,&h,&s);
-#endif
-		return;
-	}
-	void rotate_left(unsigned & r) noexcept {
-		unsigned x = value[r].right;
-		value[r].right = value[x].left;
-		value[r].weight -= weight(x)-weight(value[x].left);
-		value[r].height = new_height(r);
-		value[x].weight += weight(r)-weight(value[x].left);
-		value[x].left = r;
-		value[x].height = new_height(x);
-		r = x;
-	}
-	void rotate_right(unsigned & r) noexcept {
-		unsigned x = value[r].left;
-		value[r].left = value[x].right;
-		value[r].weight -= weight(x)-weight(value[x].right);
-		value[r].height = new_height(r);
-		value[x].weight += weight(r)-weight(value[x].right);
-		value[x].right = r;
-		value[x].height = new_height(x);
-		r = x;
 	}
 #ifdef TEST_TREES
 	void assert_avl(unsigned r, int * h, unsigned * s) {
@@ -869,279 +664,186 @@ private:
 /*
  * class ktree_llrb
  *
- * A key/value tree, like ksset<K,V>, using the left-leaning red/black
- * implementation since it is relatively simple.  The common code between
- * this any the AVL tree needs to be abstracted out into a common base
- * class.
+ * A key/value tree, like ksset<K,V>, using a left-leaning red-black
+ * tree.  This is the Sedgewick 2-3 tree variant, where all of the fix
+ * ups for an append are done on the way back up, and only a remove has
+ * to push a red link down ahead of itself.
  *
- * This uses index values rather than pointers, and a fixed storage array
- * underneath, to minimize the use of small chunks of memory.  The key class
- * K must implement compare().
- *
- * http://www.cs.princeton.edu/~rs/talks/LLRB/RedBlack.pdf
+ * https://sedgewick.io/wp-content/themes/sedgewick/papers/2008LLRB.pdf
  */
-template<class K, class V>
-class ktree_llrb {
+template<typename K, typename V = K>
+class ktree_llrb :
+	public tree<K,V,ktree_llrb>
+{
+protected:
+	using _V = typename tree<K,V,OP::ktree_llrb>::_V;
+	using tree<K,V,OP::ktree_llrb>::value;
+	using tree<K,V,OP::ktree_llrb>::root;
+	using tree<K,V,OP::ktree_llrb>::size;
+	using tree<K,V,OP::ktree_llrb>::allocate;
+	using tree<K,V,OP::ktree_llrb>::append;
+	using tree<K,V,OP::ktree_llrb>::weight;
+	using tree<K,V,OP::ktree_llrb>::rotate_left;
+	using tree<K,V,OP::ktree_llrb>::rotate_right;
+
 public:
 	// Make one...
-	ktree_llrb() noexcept
-	  : size(0), buffer(0), block(DFLT_BLK), root(UINT_MAX), value(nullptr) {
+	explicit ktree_llrb(unsigned b = DFLT_BLK) noexcept
+	  : tree<K,V,OP::ktree_llrb>(b) {
 	}
-	// Clean up.
+	// Copy constructor.
+	ktree_llrb(const ktree_llrb & t)
+	  : tree<K,V,OP::ktree_llrb>(t) {
+		unsigned p = UINT_MAX;
+		for (unsigned i = 0; i < t.size; i++)
+			append(root,_V(t.value[i]),&p);
+	}
+	// Move constructor.
+	ktree_llrb(ktree_llrb && t) noexcept
+	  : tree<K,V,OP::ktree_llrb>(std::move(t)) {
+	}
+	ktree_llrb & operator = (const ktree_llrb & t) {
+		if (this == &t)
+			return *this;
+		allocate(0);
+		allocate(t.size);
+		unsigned p = UINT_MAX;
+		for (unsigned i = 0; i < t.size; i++)
+			append(root,_V(t.value[i]),&p);
+		return *this;
+	}
+	ktree_llrb & operator = (ktree_llrb && t) noexcept {
+		tree<K,V,OP::ktree_llrb>::operator=(std::move(t));
+		return *this;
+	}
+	// Clean up
 	~ktree_llrb() {
-		if (value)
-			free(value);
-	}
-	// The length. Nice for lots of things...
-	unsigned length() const noexcept {
-		return size;
-	}
-	// Do a key lookup, and return UINT_MAX if the key is not found.
-	unsigned haskey(const K & k) const noexcept {
-		unsigned x = root;
-		while (x != UINT_MAX) {
-			int cmp = k.compare(value[x]._v);
-			if (cmp == 0)
-				break;
-			else if (cmp < 0)
-				x = value[x].left;
-			else
-				x = value[x].right;
-		}
-		return x;
-	}
-	// We can use node numbers to find our nodes...
-	V & operator [] (unsigned p) const {
-		return value[p]._v;
-	}
-	// Allow sorted access.
-	V & getindex(unsigned i) const noexcept {
-		unsigned x = root, order = 0;
-		while (x != UINT_MAX) {
-			if (i == order + value[x].order)
-				break;
-			else if (i < order + value[x].order)
-				x = value[x].left;
-			else {
-				order += value[x].order + 1;
-				x = value[x].right;
-			}
-		}
-		// XXX throw if x == UINT_MAX
-		return value[x]._v;
-	}
-	// Get the position of an element in the sort.
-	unsigned getorder(unsigned i) const noexcept {
-		K & k = static_cast<K &>(value[i]._v);
-		unsigned x = root, order = 0;
-		while (x != UINT_MAX) {
-			int cmp = k.compare(value[x]._v);
-			if (cmp == 0) {
-				order += value[x].order;
-				break;
-			} else if (cmp < 0) {
-				x = value[x].left;
-			} else {
-				order += value[x].order + 1;
-				x = value[x].right;
-			}
-		}
-		return order;
-	}
-	// Add node.
-	void add(const V & v) {
-		bool grew = false;
-
-		allocate(size+1);
-		append(root,v,&grew);
-		allocate(size);
-		value[root].red = false;
 	}
 #ifdef TEST_TREES
+	void check() {
+		unsigned s = 0;
+		if (isred(root))
+			throw std::runtime_error("oops");
+		assert_llrb(root,&s);
+		if (s != size)
+			throw std::runtime_error("oops");
+	}
 	void print() {
 		if (root == UINT_MAX)
 			printf("Empty!\n");
 		else
-			print(0,0,root);
+			print(0,root);
 	}
 #endif
 
-protected:
-	unsigned size;             // The size of the set...
-	unsigned buffer;           // The allocated buffer size...
-	unsigned block;            // The minimum block size.
-	unsigned root;             // Root of red-black tree.
-	struct _V {
-		V _v;
-		unsigned order;        // Number of nodes on left
-		unsigned left, right;  // Left and right node numbers
-		bool red;              // Colour of link to parent
-		explicit _V(const V & v) noexcept
-		  : _v(v),
-		    order(0), left(UINT_MAX), right(UINT_MAX), red(true) {
-		}
-		// Placement new to support inplace init in the list.
-		void * operator new (size_t, void * p) noexcept {
-			return p;
-		}
-		void operator delete (void *, void *) noexcept {
-		}
-	} * value{nullptr};        // Take a guess...
+private:
+	friend class tree<K,V,OP::ktree_llrb>;
 
-	// Make some space...
-	void allocate(unsigned s) {
-		while (s > 8*block)
-			block *= 8;
-		unsigned b = block*(s/block+((s%block)?1:0));
-		if (b == buffer)
-			return;
-		_V * temp = static_cast<_V *>(realloc(value,
-				b*sizeof(_V)));
-		if (temp == nullptr)
-			throw std::bad_alloc();
-		value = temp;
-		buffer = b;
-	}
-	void append(unsigned & r, const V & v, bool * grew) noexcept {
-		unsigned x;
+	// For LLRB trees the only additional node information is the colour
+	// of the link from the parent.  New nodes are always red.
+	struct node_base {
+		bool red = true;
+	};
 
-		// If we're UINT_MAX that means we need to make a new node...
-		if (r == UINT_MAX) {
-			new(&value[size]) _V(v);
-			r = size++;
-			*grew = true;
-			return;
-		}
-		// Split double reds on the way down.
-		x = value[r].left;
-		if (x != UINT_MAX && value[x].red) {
-			if (value[x].left != UINT_MAX && value[value[x].left].red) {
-				value[r].left = value[x].right;
-				value[x].right = r;
-				value[r].order -= value[x].order + 1;
-				r = x;
-				value[value[r].left].red = false;
-			}
-		}
-		int cmp = static_cast<const K &>(v).compare(value[r]._v);
-		if (cmp == 0) {
-			value[r]._v = v;
-			return;
-		} else if (cmp < 0) {
-			// Re-root insert into left tree.
-			append(value[r].left,v,grew);
-			if (*grew)
-				value[r].order++;
-		} else {
-			// Or right tree.  Same issue here as above.
-			append(value[r].right,v,grew);
-		}
-		x = value[r].right;
-		if (x != UINT_MAX && value[x].red) {
-			value[r].right = value[x].left;
-			value[x].left = r;
-			value[x].order += value[r].order + 1;
-			r = x;
-			value[r].red = value[value[r].left].red;
-			value[value[r].left].red = true;
-		}
+	bool isred(unsigned r) const noexcept {
+		return (r != UINT_MAX && value[r].red);
 	}
-	unsigned remove(unsigned r, const K & k) noexcept {
-		int cmp = k.compare(value[r]._v);
+	unsigned left(unsigned r) const noexcept {
+		return (r != UINT_MAX ? value[r].left : UINT_MAX);
+	}
+	// Flip the colours of a node and its children.
+	void flip(unsigned r) noexcept {
+		value[r].red = !value[r].red;
+		if (value[r].left != UINT_MAX)
+			value[value[r].left].red = !value[value[r].left].red;
+		if (value[r].right != UINT_MAX)
+			value[value[r].right].red = !value[value[r].right].red;
+	}
+	// Rotations, which also have to move the colours around.
+	void lean_left(unsigned & r) noexcept {
+		const bool c = value[r].red;
+		rotate_left(r);
+		value[r].red = c;
+		value[value[r].left].red = true;
+	}
+	void lean_right(unsigned & r) noexcept {
+		const bool c = value[r].red;
+		rotate_right(r);
+		value[r].red = c;
+		value[value[r].right].red = true;
+	}
+	// Push a red link down towards the node being removed, so that we
+	// never have to remove a black leaf.  This assumes the key exists.
+	void descend(unsigned & r, int cmp) noexcept {
+		if (&r == &root && !isred(value[r].left) && !isred(value[r].right))
+			value[r].red = true;
 		if (cmp < 0) {
-			// If k is missing do nothing.
-			if (value[r].left == UINT_MAX)
-				return r;
-			// move red left is needed.
-			if (!value[value[r].left].red
-			 && (value[value[r].left].left == UINT_MAX
-			  || !value[value[value[r].left].left].red)) {
-				value[r].red = false;
-				value[value[r].left].red = true;
-				if (value[value[r].right].left != UINT_MAX
-				 && value[value[value[r].right].left].red) {
-					unsigned x = value[value[r].right].left;
-					value[r].left = value[x].right;
-					value[x].right = r;
-					value[r].order -= value[x].order + 1;
-					value[r].right = value[x].left;
-					value[x].left = r;
-					value[x].order += value[r].order + 1;
-					r = x;
-				} else
-					value[value[r].right].red = true;
+			if (!isred(value[r].left) && !isred(left(value[r].left))) {
+				flip(r);
+				if (isred(left(value[r].right))) {
+					lean_right(value[r].right);
+					lean_left(r);
+					flip(r);
+				}
 			}
-			// Re-root delete in left branch.
-			value[r].left = remove(value[r].left,k);
 		} else {
-			// Lean red links right going down.
-			if (value[value[r].left != UINT_MAX && value[r].left].red) {
-				unsigned x = value[r].left;
-				value[r].left = value[x].right;
-				value[x].right = r;
-				value[r].order -= value[x].order + 1;
-				r = x;
-				value[r].red = value[value[r].right].red;
-				value[value[r].right].red = true;
+			if (isred(value[r].left))
+				lean_right(r);
+			if (value[r].right == UINT_MAX)
+				return;
+			if (!isred(value[r].right) && !isred(left(value[r].right))) {
+				flip(r);
+				if (isred(left(value[r].left))) {
+					lean_right(r);
+					flip(r);
+				}
 			}
-			// We've found our node, and it's a leaf.
-			if (cmp == 0 && value[r].right == UINT_MAX) {
-				value[r].~_V();
-				return UINT_MAX;
-			}
-			// Push red right going down.
-			if (!value[value[r].right].red
-			 && (value[value[r].right->left == UINT_MAX
-			  || !value[r].right->left].red)) {
-				value[r].red = false;
-				value[value[r].right].red = true;
-				if (value[value[r].left->left != UINT_MAX
-				 && value[r].left->left].red) {
-					unsigned x = value[r].left;
-					value[r].left = value[x].right;
-					value[x].right = r;
-					value[r].order -= value[x].order + 1;
-					r = x;
-					value[r].red = true;
-					value[value[r].left].red = false;
-				} else
-					value[value[r].left].red = true;
-			}
-			// We've found our node, but it's not a leaf...
-			// Replace it with the minimum right node and
-			// then remove that node...
-			if (cmp == 0) {
-				unsigned x = value[r].right;
-				while (value[x].left != UINT_MAX)
-					x = value[x].left;
-				value[r]._v = value[x]._v;
-				value[r].right = remove(value[r].right,value[x]._v);
-			} else
-				// Look on the right.
-				value[r].right = remove(value[r].right,k);
 		}
-		// fixed up right leaning reds on the way up.
-		if (value[r].right != 0 && value[r].right->red) {
-			unsigned x = value[r].right;
-			value[r].right = value[x].left;
-			value[x].left = r;
-			value[x].order += value[r].order + 1;
-			r = x;
-			value[r].red = value[value[r].left].red;
-			value[value[r].left].red = true;
-		}
-		return r;
+	}
+	// Nothing to fix; the rotations look after the colours.
+	void fix(unsigned) noexcept {
+	}
+	// Restore the left-leaning invariants on the way back up.
+	void rebalance(unsigned & r) noexcept {
+		if (r == UINT_MAX)
+			return;
+		if (isred(value[r].right) && !isred(value[r].left))
+			lean_left(r);
+		if (isred(value[r].left) && isred(left(value[r].left)))
+			lean_right(r);
+		if (isred(value[r].left) && isred(value[r].right))
+			flip(r);
+		if (&r == &root)
+			value[r].red = false;
 	}
 #ifdef TEST_TREES
-	void print(int level, unsigned order, unsigned r) {
+	// Returns the black height, and checks the invariants on the way.
+	int assert_llrb(unsigned r, unsigned * s) {
+		unsigned ls = 0, rs = 0;
+		if (r == UINT_MAX)
+			return 0;
+		if (isred(value[r].right))
+			throw std::runtime_error("oops");
+		if (isred(r) && isred(value[r].left))
+			throw std::runtime_error("oops");
+		const int lh = assert_llrb(value[r].left,&ls);
+		const int rh = assert_llrb(value[r].right,&rs);
+		if (lh != rh)
+			throw std::runtime_error("oops");
+		if (weight(r) != (ls+rs+1))
+			throw std::runtime_error("oops");
+		*s += ls+rs+1;
+		return lh+(isred(r) ? 0 : 1);
+	}
+	void print(int level, unsigned r) {
 		if (value[r].right != UINT_MAX)
-			print(level+1,order+value[r].order+1,value[r].right);
-		printf("%u: (%u %u %u) ",r,order,value[r].order,order+value[r].order);
+			print(level+1,value[r].right);
+		printf("%2d (%2i %s): ",r,weight(r),(value[r].red ? "RED  " : "BLACK"));
 		for (int i = 0; i < level; i++)
 			printf(" ");
-		printf("%02d: %f %s\n",value[r]._v.i,value[r]._v.d,(value[r].red?"RED  ":"BLACK"));
+		printf("%2d: %2.1f\n",value[r]._v.i,value[r]._v.d);
 		if (value[r].left != UINT_MAX)
-			print(level+1,order,value[r].left);
+			print(level+1,value[r].left);
 	}
 #endif
 };
