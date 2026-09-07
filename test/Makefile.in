@@ -14,6 +14,7 @@ PROGRAMS =                             \
     test_matrix                        \
     test_numerics                      \
     test_pavement                      \
+    test_randomvar                     \
     test_rng                           \
     test_set                           \
     test_table                         \
@@ -49,6 +50,10 @@ CXXSRCS_test_numerics =                \
 
 CXXSRCS_test_pavement =                \
     test_pavement.cpp                  \
+    $(NULL)
+
+CXXSRCS_test_randomvar =               \
+    test_randomvar.cpp                 \
     $(NULL)
 
 CXXSRCS_test_rng =                     \
