@@ -665,6 +665,85 @@ test_set9()
 }
 
 
+// A type that points at itself, so cannot be moved with memmove().
+struct selfref {
+	int i;
+	selfref * me;
+	selfref(int s = 0) noexcept : i(s), me(this) {}
+	selfref(const selfref & s) noexcept : i(s.i), me(this) {}
+	selfref(selfref && s) noexcept : i(s.i), me(this) {}
+	selfref & operator = (const selfref & s) noexcept { i = s.i; return *this; }
+	selfref & operator = (selfref && s) noexcept { i = s.i; return *this; }
+	bool ok() const noexcept { return (me == this); }
+	auto operator <=> (const selfref & s) const noexcept { return i <=> s.i; }
+	bool operator == (const selfref & s) const noexcept { return i == s.i; }
+};
+
+static_assert(is_relocatable<int>::value,"int must be relocatable");
+static_assert(is_relocatable<key>::value,"key must be relocatable");
+static_assert(is_relocatable<sset<int>>::value,"sets must be relocatable");
+static_assert(is_relocatable<ktree_avl<key,pair>>::value,
+	"trees must be relocatable");
+static_assert(!is_relocatable<selfref>::value,"selfref must not be");
+
+template<class T>
+static bool
+allok(const T & t)
+{
+	for (unsigned i = 0; i < t.length(); i++) {
+		if (!t[i].ok())
+			return false;
+	}
+	return true;
+}
+
+static void
+test_set10()
+{
+	sset<selfref> s;
+	s.add(selfref(1));
+	s.add(selfref(2));
+	s.add(selfref(3));
+	s.add(0,selfref(0));
+	check(s.length() == 4 && s[0].i == 0 && s[3].i == 3 && allok(s),
+		"sset add shifts");
+	s.remove(1);
+	check(s.length() == 3 && s[1].i == 2 && allok(s),"sset remove shifts");
+	cset<selfref> c;
+	c.add(selfref(3));
+	c.add(selfref(1));
+	c.add(selfref(3));
+	c.add(selfref(2));
+	c.add(selfref(1));
+	c.sort();
+	check(c.length() == 3 && c[0].i == 1 && c[2].i == 3 && allok(c),
+		"cset compact");
+	ktree_avl<selfref> t;
+	for (int i = 0; i < 2*N; i++)
+		t.add(selfref(i));
+	t.remove(selfref(3));
+	t.remove(selfref(0));
+	check(t.length() == 2*N-2 && !t.haskey(selfref(3)) && allok(t),
+		"tree expunge");
+	while (t.length() > 0)
+		t.remove(t.getatorder(t.length()/2));
+	check(t.length() == 0,"tree empty");
+	ksset<selfref,selfref> k;
+	k.add(selfref(1));
+	k.add(selfref(2));
+	k.add(selfref(3));
+	k.remove(selfref(1));
+	check(k.length() == 2 && k[0u].i == 2 && allok(k),"ksset remove");
+	asset<selfref,selfref> a;
+	a.add(selfref(1),selfref(4));
+	a.add(selfref(2),selfref(5));
+	a.add(selfref(3),selfref(6));
+	a.remove(selfref(1));
+	check(a.length() == 2 && a.getkey(0).i == 2 && a.getvalue(0).i == 5
+	   && a.getkey(0).ok() && a.getvalue(1).ok(),"asset remove");
+}
+
+
 int
 main()
 {
@@ -699,5 +778,7 @@ main()
 	test_tree1<ktree_llrb<key,pair>>();
 	printf("\nTest 9:\n");
 	test_set9();
+	printf("\nTest 10:\n");
+	test_set10();
 	return 0;
 }

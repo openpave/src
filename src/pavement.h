@@ -225,6 +225,8 @@ public:
 			r = sqrt(lf/(lp*M_PI));
 		}
 	}
+	// Plain data, so can be memmoved.
+	using relocatable = std::true_type;
 	paveload(const paveload & pl) noexcept
 	  : point2d(pl), f(pl.f), r(pl.r) {
 	}
@@ -261,6 +263,8 @@ struct pavepoint : public point3d {
 	pavepoint(const point3d & p, unsigned l = UINT_MAX) noexcept
 	  : point3d(p), il(l) {
 	}
+	// Plain data, so can be memmoved.
+	using relocatable = std::true_type;
 	pavepoint(const pavepoint & p) noexcept
 	  : point3d(p), il(p.il) {
 	}
@@ -360,6 +364,8 @@ struct pavedata : public pavepoint {
 	pavedata(const pavepoint & p)
 	  : pavepoint(p), deflgrad(0) {
 	}
+	// Plain data, so can be memmoved.
+	using relocatable = std::true_type;
 	pavedata(const pavedata & pd)
 	  : pavepoint(pd), deflgrad(pd.deflgrad) {
 		memcpy(data,pd.data,sizeof(data));
@@ -595,6 +601,8 @@ struct defldata : public point3d {
 		measured = m;
 		calculated = 0.0;
 	}
+	// Plain data, so can be memmoved.
+	using relocatable = std::true_type;
 	defldata(const defldata & dd) noexcept
 	  : point3d(dd) {
 		lg = dd.lg;

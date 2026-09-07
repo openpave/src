@@ -38,8 +38,11 @@
 #define __META_H
 
 #include <compare>
+#include <cstring>
+#include <new>
 #include <type_traits>
 #include <tuple>
+#include <utility>
 
 namespace OP {
 
@@ -115,6 +118,49 @@ compare(const T & a, const T & b) noexcept
 template<typename T>
 using compare_t = decltype(compare(std::declval<const T &>(),
 		std::declval<const T &>()));
+/*
+ * is_relocatable - can a type be moved with memmove()?
+ *
+ * Trivially copyable types can.  Other types can opt in by declaring a
+ * nested type (using relocatable = std::true_type;), or by specialising
+ * this.  Types that hold pointers into themselves must not.
+ */
+template<typename T, typename = void>
+struct is_relocatable
+  : std::is_trivially_copyable<T>
+{
+};
+template<typename T>
+struct is_relocatable<T,std::void_t<typename T::relocatable>>
+  : T::relocatable
+{
+};
+
+/*
+ * relocate - move n objects from src to dst, like memmove().
+ *
+ * The ranges may overlap.  The objects at src are destroyed and the
+ * objects at dst are constructed, so dst must be raw memory.
+ */
+template<typename T>
+inline void
+relocate(T * dst, T * src, std::size_t n)
+	noexcept(std::is_nothrow_move_constructible<T>::value)
+{
+	if constexpr (is_relocatable<T>::value) {
+		std::memmove(dst,src,n*sizeof(T));
+	} else if (dst < src) {
+		for (std::size_t i = 0; i < n; i++) {
+			::new(static_cast<void *>(&dst[i])) T(std::move(src[i]));
+			src[i].~T();
+		}
+	} else if (dst > src) {
+		for (std::size_t i = n; i > 0; i--) {
+			::new(static_cast<void *>(&dst[i-1])) T(std::move(src[i-1]));
+			src[i-1].~T();
+		}
+	}
+}
 
 /*
  * is_callable - check if a type can be called

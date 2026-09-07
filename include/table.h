@@ -220,17 +220,8 @@ private:
 		for (unsigned i = 0; i < sizeof...(As); i++)
 			sizes[i] = 0;
 	}
-	// POD constructor
-	template<typename T>
-	typename std::enable_if<std::is_pod<T>::value>::type
-	initelem(unsigned i, const T * v) noexcept {
-		if (v)
-			buffer[i] = *v;
-	}
-	// not POD
-	template<typename T>
-	typename std::enable_if<!std::is_pod<T>::value>::type
-	initelem(unsigned i, const T * v) {
+	// Construct an element in place, from v if given.
+	void initelem(unsigned i, const V * v) {
 		if (v)
 			new(&buffer[i]) _V(*v);
 		else
@@ -252,7 +243,7 @@ private:
 			const unsigned ob = ((i-1)*os+p)*bs;
 			const unsigned nb = ((i-1)*(os+1)+p+1)*bs;
 			const unsigned ln = (i == ss ? os-p : os);
-			std::memmove(&buffer[nb],&buffer[ob],ln*bs*sizeof(V));
+			relocate(&buffer[nb],&buffer[ob],ln*bs);
 			for (unsigned j = 0; j < bs; j++)
 				initelem(nb-bs+j,v ? &v[--nl] : nullptr);
 		}
@@ -269,7 +260,7 @@ private:
 			const unsigned ln = (i == ss-1 ? os-p-1 : os);
 			for (unsigned j = 0; j < bs; j++)
 				buffer[nb+j].~V();
-			std::memmove(&buffer[nb],&buffer[ob],ln*bs*sizeof(V));
+			relocate(&buffer[nb],&buffer[ob],ln*bs);
 		}
 		allocate(length());
 	}

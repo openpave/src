@@ -65,6 +65,8 @@ template<typename K, typename V, template<typename, typename> class N>
 class tree
 {
 public:
+	// A tree is just a pointer and some counters, so can be memmoved.
+	using relocatable = std::true_type;
 	// The length. Nice for lots of things...
 	unsigned length() const noexcept {
 		return size;
@@ -225,6 +227,9 @@ protected:
 		}
 	};
 	struct _V : _node_base, _node_val<K,V> {
+		// We can be moved with memmove() if our contents can.
+		using relocatable = std::conjunction<is_relocatable<K>,
+				is_relocatable<V>>;
 		template<typename KK = K, typename VV = V>
 		_V(const V & v, typename std::enable_if<
 				merged_v<KK,VV>::value>::type * = nullptr) noexcept
@@ -248,8 +253,9 @@ protected:
 		_V(const _V & v) noexcept
 		  : _node_base(), _node_val<K,V>(v) {
 		}
+		// Moving keeps the links, since we are being relocated.
 		_V(_V && v) noexcept
-		  : _node_base(), _node_val<K,V>(std::move(v)) {
+		  : _node_base(std::move(v)), _node_val<K,V>(std::move(v)) {
 		}
 		// Placement new to support in-place initialization in the list.
 		void * operator new (size_t, void * p) noexcept {
@@ -326,7 +332,7 @@ protected:
 		// free list.
 		value[p].~_V();
 		if (--size > p)
-			std::memmove(&value[p],&value[p+1],(size-p)*sizeof(_V));
+			relocate(&value[p],&value[p+1],size-p);
 		if (root != UINT_MAX && root > p)
 			root--;
 		for (unsigned i = 0; i < size; i++) {
@@ -455,6 +461,13 @@ public:
 	// Remove a node.  Does nothing if the key is not in the tree.
 	void remove(const K & k) {
 		unsigned p = UINT_MAX;
+		// We swap values around on the way down, so if the key is one of
+		// ours we need to work from a copy.
+		if (static_cast<const void *>(&k) >= static_cast<const void *>(value)
+		 && static_cast<const void *>(&k) < static_cast<const void *>(value+buffer)) {
+			const K c(k);
+			return remove(c);
+		}
 		// The derived class may assume the key exists on the way down.
 		if (!haskey(k))
 			return;

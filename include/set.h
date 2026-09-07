@@ -58,6 +58,7 @@
 #define DFLT_BLK    64
 #endif
 
+#include "meta.h"
 #include <algorithm>
 #include <climits>
 #include <cstring>
@@ -82,6 +83,8 @@ namespace OP {
 class set
 {
 public:
+	// A set is just a pointer and some counters, so can be memmoved.
+	using relocatable = std::true_type;
 	// The length. Nice for lots of things...
 	unsigned length() const noexcept {
 		return size;
@@ -358,8 +361,7 @@ public:
 			this->size = p+s;
 		} else {
 			this->allocate(this->size+s);
-			memmove(&this->value[p+s],&this->value[p],
-					(this->size-p)*sizeof(V));
+			relocate(&this->value[p+s],&this->value[p],this->size-p);
 			this->size += s;
 		}
 		for (i = 0; i < s; i++)
@@ -379,8 +381,7 @@ public:
 		for (unsigned i = 0; i < s; i++)
 			this->value[p+i].~V();
 		if (this->size-p > s)
-			memmove(&this->value[p],&this->value[p+s],
-				(this->size-p-s)*sizeof(V));
+			relocate(&this->value[p],&this->value[p+s],this->size-p-s);
 		this->size -= s;
 		this->allocate(this->size);
 	}
@@ -558,8 +559,7 @@ protected:
 				 && this->value[s] != this->value[s+1])
 					s++;
 				if (i < this->size) {
-					memmove(&this->value[j+1],&this->value[i],
-						(s-i+1)*sizeof(V));
+					relocate(&this->value[j+1],&this->value[i],s-i+1);
 					j = s-(i-(j+1)); i = s;
 				}
 			}
@@ -716,7 +716,7 @@ public:
 			throw std::invalid_argument("Cannot remove value not in set!");
 		value[p].~V();
 		if (p < --size)
-			memmove(&value[p],&value[p+1],(size-p)*sizeof(V));
+			relocate(&value[p],&value[p+1],size-p);
 		for (unsigned i = 0; i <= size; i++) {
 			if (idx[i] == p)
 				q = i;
@@ -1020,8 +1020,7 @@ public:
 			throw std::invalid_argument("Cannot remove key not in set!");
 		this->value[p].~V();
 		if (p < --this->size)
-			memmove(&this->value[p],&this->value[p+1],
-				(this->size-p)*sizeof(V));
+			relocate(&this->value[p],&this->value[p+1],this->size-p);
 		this->allocate(this->size);
 	}
 	// Replace key/value with another.
@@ -1268,7 +1267,7 @@ public:
 			throw std::invalid_argument("Cannot remove key not in set!");
 		value[p].~V();
 		if (p < --size)
-			memmove(&value[p],&value[p+1],(size-p)*sizeof(V));
+			relocate(&value[p],&value[p+1],size-p);
 		for (unsigned i = 0; i <= size; i++) {
 			if (idx[i] == p)
 				q = i;
@@ -1599,10 +1598,8 @@ public:
 		this->key[p].~K();
 		this->value[p].~V();
 		if (p < --this->size) {
-			memmove(&this->key[p],&this->key[p+1],
-					(this->size-p)*sizeof(K));
-			memmove(&this->value[p],&this->value[p+1],
-					(this->size-p)*sizeof(V));
+			relocate(&this->key[p],&this->key[p+1],this->size-p);
+			relocate(&this->value[p],&this->value[p+1],this->size-p);
 		}
 		this->allocate(this->size);
 	}
