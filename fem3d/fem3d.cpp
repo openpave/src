@@ -243,7 +243,7 @@ principle(const ematrix & s) noexcept
 	for (unsigned i = 0; i < 2; i++) {
 		for (unsigned j = i + 1; j < 3; j++) {
 			if (p(i,i) > p(j,j))
-				swap(p(i,i),p(j,j));
+				std::swap(p(i,i),p(j,j));
 		}
 	}
 
@@ -1236,7 +1236,7 @@ protected:
 			d.data[3][1] = fabs(ps(0,0) - ps(1,1))*0.5;
 			d.data[3][2] = fabs(ps(1,1) - ps(2,2))*0.5;
 			if (d.data[3][1] < d.data[3][2])
-				swap(d.data[3][1],d.data[3][2]);
+				std::swap(d.data[3][1],d.data[3][2]);
 			d.data[5][0] = e(0,0);
 			d.data[5][1] = e(1,1);
 			d.data[5][2] = e(2,2);
@@ -1250,7 +1250,7 @@ protected:
 			d.data[8][1] = fabs(pe(0,0) - pe(1,1));
 			d.data[8][2] = fabs(pe(1,1) - pe(2,2));
 			if (d.data[8][1] < d.data[8][2])
-				swap(d.data[8][1],d.data[8][2]);
+				std::swap(d.data[8][1],d.data[8][2]);
 		}
 	}
 
@@ -1269,18 +1269,18 @@ private:
 			if (p.x > m.x && p.y > m.y && p.z > m.z)
 				break;
 			if (p.x < m.x) {
-				swap(cc[0],cc[2]); swap(cc[4],cc[6]);
-				swap(cc[1],cc[3]); swap(cc[5],cc[7]);
+				std::swap(cc[0],cc[2]); std::swap(cc[4],cc[6]);
+				std::swap(cc[1],cc[3]); std::swap(cc[5],cc[7]);
 				continue;
 			}
 			if (p.y < m.y) {
-				swap(cc[0],cc[1]); swap(cc[4],cc[5]);
-				swap(cc[2],cc[3]); swap(cc[6],cc[7]);
+				std::swap(cc[0],cc[1]); std::swap(cc[4],cc[5]);
+				std::swap(cc[2],cc[3]); std::swap(cc[6],cc[7]);
 				continue;
 			}
 			if (p.z < m.z) {
-				swap(cc[0],cc[4]); swap(cc[2],cc[6]);
-				swap(cc[1],cc[5]); swap(cc[3],cc[7]);
+				std::swap(cc[0],cc[4]); std::swap(cc[2],cc[6]);
+				std::swap(cc[1],cc[5]); std::swap(cc[3],cc[7]);
 				continue;
 			}
 			throw std::runtime_error("Bad or degenerate element shape!");
@@ -1808,7 +1808,7 @@ public:
 		n = &(d->nodes[(d->nnz)++]);
 		if (j < i) {
 			n->K = ~t;
-			swap(i,j);
+			std::swap(i,j);
 		} else
 			n->K = t;
 		n->i = i;
@@ -2945,8 +2945,8 @@ blockarea(double x1, double x2, double y1, double y2, double r) noexcept
 		return 2*circlearea(x,0.0,r) - circlearea(x,y1,r)
 					- circlearea(x,y2,r);
 	}
-	x1 = fabs(x1); x2 = fabs(x2); if (x2 < x1) swap(x1,x2);
-	y1 = fabs(y1); y2 = fabs(y2); if (y2 < y1) swap(y1,y2);
+	x1 = fabs(x1); x2 = fabs(x2); if (x2 < x1) std::swap(x1,x2);
+	y1 = fabs(y1); y2 = fabs(y2); if (y2 < y1) std::swap(y1,y2);
 	return circlearea(x1,y1,r) - circlearea(x1,y2,r)
 			- circlearea(x2,y1,r) + circlearea(x2,y2,r);
 }
@@ -3047,7 +3047,7 @@ bessk(int k, const double x)
 	bk = bessk1(x);
 	for (int j = 1; j < k; j++) {
 		bkm = bkm+2*j*bk/x;
-		swap(bkm,bk);
+		std::swap(bkm,bk);
 	}
 	return bk;
 }
@@ -3264,8 +3264,8 @@ LEresults(const fset<const element *> & e, const fset<point3d> & c,
 			data[j].z *= -1;
 			pavedata d(le.result(data[j],il));
 			d.z *= -1; d.data[4][2] *= -1;
-			swap(d.data[3][0],d.data[3][2]);
-			swap(d.data[8][0],d.data[8][2]);
+			std::swap(d.data[3][0],d.data[3][2]);
+			std::swap(d.data[8][0],d.data[8][2]);
 			d.data[1][1] *= -1; d.data[1][2] *= -1;
 			d.data[6][1] *= -1; d.data[6][2] *= -1;
 			fwrite(&(d.x),sizeof(double),3,f);

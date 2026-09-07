@@ -111,8 +111,8 @@ equ_gauss(unsigned n, const double * A, const double * b,
 			throw std::range_error("Singular matrix in equ_gauss()!");
 		if (j != i) {
 			for (k = 0; k < n; k++)
-				swap(a[j*n+k],a[i*n+k]);
-			swap(x[j],x[i]);
+				std::swap(a[j*n+k],a[i*n+k]);
+			std::swap(x[j],x[i]);
 		}
 		for (k = i+1; i < n && k < n; k++) {
 			double tmp = a[k*n+i]/pvt;
@@ -150,9 +150,9 @@ inv_mul_gauss(unsigned n, unsigned m, double * A, double * B)
 			throw std::range_error("Singular matrix in inv_mul_gauss()!");
 		if (j != i) {
 			for (k = 0; k < n; k++)
-				swap(A[j*n+k],A[i*n+k]);
+				std::swap(A[j*n+k],A[i*n+k]);
 			for (k = 0; k < m; k++)
-				swap(B[j*m+k],B[i*m+k]);
+				std::swap(B[j*m+k],B[i*m+k]);
 		}
 		det *= pvt;
 		for (k = i+1; i < n && k < n; k++) {
@@ -217,9 +217,9 @@ decmp_lu(unsigned n, double * A, unsigned * idx, int & d)
 		}
 		if (i != idx[i]) {
 			for (j = 0; j < n; j++)
-				swap(A[idx[i]*n+j],A[i*n+j]);
+				std::swap(A[idx[i]*n+j],A[i*n+j]);
 			d *= -1;
-			swap(work[idx[i]],work[i]);
+			std::swap(work[idx[i]],work[i]);
 		}
 		if (A[i*n+i] == 0.0) {
 			throw std::range_error("Singular matrix A in decmp_lu()!");

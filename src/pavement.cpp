@@ -100,9 +100,9 @@ pavedata::principle(double v, double E) noexcept
 	for (i = 0; i < 2; i++) {
 		for (j = i + 1; j < 3; j++) {
 			if (data[2][i] > data[2][j])
-				swap(data[2][i],data[2][j]);
+				std::swap(data[2][i],data[2][j]);
 			if (data[3][i] > data[3][j])
-				swap(data[3][i],data[3][j]);
+				std::swap(data[3][i],data[3][j]);
 		}
 	}
 
@@ -123,9 +123,9 @@ pavedata::principle(double v, double E) noexcept
 	for (i = 0; i < 2; i++) {
 		for (j = i + 1; j < 3; j++) {
 			if (data[7][i] > data[7][j])
-				swap(data[7][i],data[7][j]);
+				std::swap(data[7][i],data[7][j]);
 			if (data[8][i] > data[8][j])
-				swap(data[8][i],data[8][j]);
+				std::swap(data[8][i],data[8][j]);
 		}
 	}
 }
@@ -2291,7 +2291,7 @@ LEbackcalc::brent(unsigned nl, double * P, double * D)
 				// A > B > C && B > X < C so we've turned between
 				// b and c.  Swap c & x, then let them be shifted so we
 				// terminate normally.
-				swap(x,c), swap(C,X);
+				std::swap(x,c), std::swap(C,X);
 			} else if (X > B) {
 				// A > B > C && A > B < X so we've turned between
 				// A and X.  Replace c with x and skip the final shift.

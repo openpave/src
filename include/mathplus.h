@@ -62,9 +62,7 @@ typedef unsigned __int64 uint64_t;
 #include <ymath.h>
 #endif
 #ifdef __cplusplus
-#if defined(HAVE_STD_SWAP)
 #include <utility>
-#endif
 #include <algorithm>
 #endif
 
@@ -191,25 +189,6 @@ fma(double a, double b, double c)
 {
 	return (a*b)+c;
 }
-#endif
-
-#ifdef __cplusplus
-#if defined(HAVE_STD_SWAP)
-using std::swap;
-#else
-/*
- * Simple template functions for swapping things. One day
- * someone will make these part of the language...
- */
-template<class T>
-inline void
-swap(T & a, T & b)
-{
-	T temp = b;
-	b = a;
-	a = temp;
-}
-#endif
 #endif
 
 /*

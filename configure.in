@@ -616,23 +616,6 @@ if test "$ac_cv_func_random" = "yes"; then
     DEFINES="$DEFINES HAVE_RANDOM"
 fi
 
-AC_CACHE_CHECK(
-    [for std::swap()],
-    ac_cv_func_std_swap,
-    [AC_LANG_SAVE
-     AC_LANG_CPLUSPLUS
-     AC_TRY_LINK([
-        #include <utility>
-        ],
-        [int a, b; std::swap(a,b)],
-        [ac_cv_func_std_swap=yes],
-        [ac_cv_func_std_swap=no])
-     AC_LANG_RESTORE
-    ])
-if test "$ac_cv_func_std_swap" = "yes"; then
-    DEFINES="$DEFINES HAVE_STD_SWAP"
-fi
-
 dnl If the user passed in arg to --enable-optimize or --enable-debug,
 dnl make sure that we use it.
 if test -n "$_SAVE_OPTIMIZE_FLAGS"; then

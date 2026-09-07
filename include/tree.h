@@ -766,7 +766,7 @@ private:
 			unsigned x = value[r].right;
 			while (value[x].left != UINT_MAX)
 				x = value[x].left;
-			swap(value[r]._v,value[x]._v);
+			std::swap(value[r]._v,value[x]._v);
 			remove(value[r].right,k,p);
 		} else if (cmp < 0)
 			remove(value[r].left,k,p);
