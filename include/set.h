@@ -63,6 +63,7 @@
 #include <cstring>
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 #if defined(DEBUG)
 #define NOEXCEPT
@@ -104,12 +105,7 @@ protected:
 	set(set && s) noexcept
 	  : size(s.size), buffer(s.buffer), block(s.block) {
 		s.size = 0;
-	}
-	set & operator = (const set & s) noexcept {
-		size = 0;
-		buffer = 0;
-		block = s.block;
-		return *this;
+		s.buffer = 0;
 	}
 	set & operator = (set && s) noexcept {
 		std::swap(size,s.size);
@@ -158,6 +154,11 @@ public:
 		allocate(v.size);
 		copy(v.size,v.value);
 	}
+	// Move constructor.
+	fset(fset<V> && v) noexcept
+	  : set(std::move(v)), value(v.value) {
+		v.value = nullptr;
+	}
 	// Wow, a destructor...
 	~fset() {
 		deallocate();
@@ -165,9 +166,16 @@ public:
 
 	// Assignment operator.
 	fset<V> & operator = (const fset<V> & v) {
+		if (this == &v)
+			return *this;
 		deallocate();
 		allocate(v.size);
 		copy(v.size,v.value);
+		return *this;
+	}
+	fset<V> & operator = (fset<V> && v) noexcept {
+		set::operator=(std::move(v));
+		std::swap(value,v.value);
 		return *this;
 	}
 	// Allow the size to be changed, even for 'fixed' sets.
@@ -304,6 +312,8 @@ public:
 	sset(const sset<V> & v)
 	  : fset<V>(v) {
 	}
+	sset(sset &&) noexcept = default;
+	sset & operator = (sset &&) noexcept = default;
 	// We let someone else clean up...
 	~sset() {
 	}
@@ -339,9 +349,11 @@ public:
 		unsigned i;
 		if (s == 0)
 			throw std::invalid_argument("Cannot add zero elements into a set!");
+		if (v >= this->value && v < this->value+this->buffer)
+			throw std::invalid_argument("Cannot add elements of a set to itself!");
 		if (p >= this->size) {
 			this->allocate(p+s);
-			for (i = this->size; p > 0 && i < p-1; i++)
+			for (i = this->size; i < p; i++)
 				this->init(i,nullptr);
 			this->size = p+s;
 		} else {
@@ -415,6 +427,9 @@ public:
 	  : sset<V>(v) {
 		sort();
 	}
+	oset & operator = (const oset &) = default;
+	oset(oset &&) noexcept = default;
+	oset & operator = (oset &&) noexcept = default;
 	// Destructor.
 	~oset() {
 	}
@@ -513,6 +528,9 @@ public:
 	  : oset<V>(v) {
 		compact();
 	}
+	cset & operator = (const cset &) = default;
+	cset(cset &&) noexcept = default;
+	cset & operator = (cset &&) noexcept = default;
 	~cset() {
 	}
 
@@ -587,6 +605,12 @@ public:
 		allocate(v.size);
 		copy(v.size,v.value,false);
 	}
+	// Move constructor.
+	iset(iset<V> && v) noexcept
+	  : set(std::move(v)), idx(v.idx), value(v.value) {
+		v.idx = nullptr;
+		v.value = nullptr;
+	}
 	// Copy from an fset.
 	explicit iset(const fset<V> & v)
 	  : set(v), idx(nullptr), value(nullptr) {
@@ -609,9 +633,17 @@ public:
 	}
 	// Assignment operator.
 	iset<V> & operator = (const iset<V> & v) {
+		if (this == &v)
+			return *this;
 		deallocate();
 		allocate(v.size);
 		copy(v.size,v.value,false);
+		return *this;
+	}
+	iset<V> & operator = (iset<V> && v) noexcept {
+		set::operator=(std::move(v));
+		std::swap(idx,v.idx);
+		std::swap(value,v.value);
 		return *this;
 	}
 	iset<V> & operator = (const fset<V> & v) {
@@ -662,7 +694,7 @@ public:
 		return add(v.value,v.size);
 	}
 	void add(const fset<V> & v) {
-		return add(v.value,v.size);
+		return add(&(v[0]),v.length());
 	}
 	// Add an array of values... There is no point in
 	// a position based addition.
@@ -671,6 +703,8 @@ public:
 			throw std::invalid_argument("Cannot add zero elements into a set!");
 		if (v == nullptr)
 			throw std::invalid_argument("Cannot add a null to a set!");
+		if (v >= value && v < value+buffer)
+			throw std::invalid_argument("Cannot add elements of a set to itself!");
 		allocate(size+s);
 		copy(s,v,true);
 		allocate(size);
@@ -809,6 +843,11 @@ public:
 		allocate(v.size);
 		copy(v.size,v.value,false);
 	}
+	// Move constructor.
+	kfset(kfset<K,V> && v) noexcept
+	  : set(std::move(v)), value(v.value) {
+		v.value = nullptr;
+	}
 	// Clean up.
 	~kfset() {
 		deallocate();
@@ -824,9 +863,16 @@ public:
 	}
 	// Assignment operator.
 	kfset<K,V> & operator = (const kfset<K,V> & v) {
+		if (this == &v)
+			return *this;
 		deallocate();
 		allocate(v.size);
 		copy(v.size,v.value,false);
+		return *this;
+	}
+	kfset<K,V> & operator = (kfset<K,V> && v) noexcept {
+		set::operator=(std::move(v));
+		std::swap(value,v.value);
 		return *this;
 	}
 	// Return data based on a key lookup.
@@ -941,6 +987,8 @@ public:
 		kfset<K,V>::operator=(v);
 		return *this;
 	}
+	ksset(ksset &&) noexcept = default;
+	ksset & operator = (ksset &&) noexcept = default;
 	~ksset() {
 	}
 
@@ -950,7 +998,7 @@ public:
 	}
 	// Add a whole set, at the end.
 	void add(const kfset<K,V> & v) {
-		add(v.value,v.size);
+		add(&(v[0u]),v.length());
 	}
 	// Add an array of values... There is no point in
 	// a position based addition.
@@ -959,6 +1007,8 @@ public:
 			throw std::invalid_argument("Cannot add zero elements to a set!");
 		if (v == nullptr)
 			throw std::invalid_argument("Cannot add a null to a set!");
+		if (v >= this->value && v < this->value+this->buffer)
+			throw std::invalid_argument("Cannot add elements of a set to itself!");
 		this->allocate(this->size+s);
 		this->copy(s,v,true);
 		this->allocate(this->size);
@@ -1011,6 +1061,10 @@ public:
 	  : ksset<K,V>(v) {
 		sort();
 	}
+	koset(const koset &) = default;
+	koset & operator = (const koset &) = default;
+	koset(koset &&) noexcept = default;
+	koset & operator = (koset &&) noexcept = default;
 	~koset() {
 	}
 
@@ -1097,6 +1151,12 @@ public:
 		allocate(v.size);
 		copy(v.size,v.value,false);
 	}
+	// Move constructor.
+	kiset(kiset<K,V> && v) noexcept
+	  : set(std::move(v)), idx(v.idx), value(v.value) {
+		v.idx = nullptr;
+		v.value = nullptr;
+	}
 	// Copy from a kfset.
 	explicit kiset(const kfset<K,V> & v)
 	  : set(v), idx(nullptr), value(nullptr) {
@@ -1119,9 +1179,17 @@ public:
 	}
 	// Assignment operator.
 	kiset<K,V> & operator = (const kiset<K,V> & v) {
+		if (this == &v)
+			return *this;
 		deallocate();
 		allocate(v.size);
 		copy(v.size,v.value,false);
+		return *this;
+	}
+	kiset<K,V> & operator = (kiset<K,V> && v) noexcept {
+		set::operator=(std::move(v));
+		std::swap(idx,v.idx);
+		std::swap(value,v.value);
 		return *this;
 	}
 	kiset<K,V> & operator = (const kfset<K,V> & v) {
@@ -1178,7 +1246,7 @@ public:
 	}
 	// Add a whole set, at the end.
 	void add(const kfset<K,V> & v) {
-		add(v.value,v.size);
+		add(&(v[0u]),v.length());
 	}
 	// Add an array of values... There is no point in
 	// a position based addition.
@@ -1187,6 +1255,8 @@ public:
 			throw std::invalid_argument("Cannot add zero elements into a set!");
 		if (v == nullptr)
 			throw std::invalid_argument("Cannot add a null to a set!");
+		if (v >= value && v < value+buffer)
+			throw std::invalid_argument("Cannot add elements of a set to itself!");
 		allocate(size+s);
 		copy(s,v,true);
 		allocate(size);
@@ -1327,6 +1397,12 @@ public:
 		allocate(v.size);
 		copy(v.size,v.key,v.value,false);
 	}
+	// Move one...
+	afset(afset<K,V> && v) noexcept
+	  : set(std::move(v)), key(v.key), value(v.value) {
+		v.key = nullptr;
+		v.value = nullptr;
+	}
 	// Kill one...
 	~afset() {
 		deallocate();
@@ -1342,9 +1418,17 @@ public:
 	}
 	// Assignment operator.
 	afset<K,V> & operator = (const afset<K,V> & v) {
+		if (this == &v)
+			return *this;
 		deallocate();
 		allocate(v.size);
 		copy(v.size,v.key,v.value,false);
+		return *this;
+	}
+	afset<K,V> & operator = (afset<K,V> && v) noexcept {
+		set::operator=(std::move(v));
+		std::swap(key,v.key);
+		std::swap(value,v.value);
 		return *this;
 	}
 	// Behave like an indexed array...
@@ -1477,6 +1561,10 @@ public:
 	explicit asset(const afset<K,V> & v)
 	  : afset<K,V>(v) {
 	}
+	asset(const asset &) = default;
+	asset & operator = (const asset &) = default;
+	asset(asset &&) noexcept = default;
+	asset & operator = (asset &&) noexcept = default;
 	// Destructor.
 	~asset() {
 	}
@@ -1487,7 +1575,7 @@ public:
 	}
 	// Add a whole set, at the end.
 	void add(const afset<K,V> & v) {
-		add(v.key,v.value,v.size);
+		add(&v.getkey(0),&v.getvalue(0),v.length());
 	}
 	// Add a whole bunch...
 	void add(const K * k, const V * v = nullptr,
@@ -1496,6 +1584,9 @@ public:
 			throw std::invalid_argument("Cannot add zero elements into a set!");
 		if (k == nullptr)
 			throw std::invalid_argument("Cannot add a null key into a set!");
+		if ((k >= this->key && k < this->key+this->buffer)
+		 || (v >= this->value && v < this->value+this->buffer))
+			throw std::invalid_argument("Cannot add elements of a set to itself!");
 		this->allocate(this->size+s);
 		this->copy(s,k,v,true);
 		this->allocate(this->size);
@@ -1505,7 +1596,7 @@ public:
 		unsigned p = this->haskey(k);
 		if (p == UINT_MAX)
 			throw std::invalid_argument("Cannot remove value not in set!");
-		this->key[++p].~K();
+		this->key[p].~K();
 		this->value[p].~V();
 		if (p < --this->size) {
 			memmove(&this->key[p],&this->key[p+1],
@@ -1553,6 +1644,10 @@ public:
 	  : asset<K,V>(v) {
 		sort();
 	}
+	aoset(const aoset &) = default;
+	aoset & operator = (const aoset &) = default;
+	aoset(aoset &&) noexcept = default;
+	aoset & operator = (aoset &&) noexcept = default;
 	~aoset() {
 	}
 
@@ -1630,6 +1725,10 @@ public:
 	  : asset<K,V>(v) {
 		sort();
 	}
+	avoset(const avoset &) = default;
+	avoset & operator = (const avoset &) = default;
+	avoset(avoset &&) noexcept = default;
+	avoset & operator = (avoset &&) noexcept = default;
 	~avoset() {
 	}
 

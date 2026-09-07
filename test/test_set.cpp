@@ -548,6 +548,128 @@ test_tree1()
 }
 
 
+static void
+test_set9()
+{
+	const int d[3] = {1,2,3};
+
+	// fset family: self assignment, move, and a usable moved-from set
+	sset<int> a(3,d);
+	sset<int> & ra = a;
+	a = ra;
+	check(a.length() == 3 && a[0] == 1 && a[2] == 3,"sset self assign");
+	sset<int> b(std::move(a));
+	check(b.length() == 3 && b[2] == 3 && a.length() == 0,"sset move");
+	a.add(7);
+	check(a.length() == 1 && a[0] == 7,"sset moved-from add");
+	sset<int> c(2,d);
+	c = std::move(b);
+	check(c.length() == 3 && c[1] == 2,"sset move assign");
+	sset<int> & rc = c;
+	c = std::move(rc);
+	check(c.length() == 3,"sset self move");
+	cset<int> cs(3,d);
+	cset<int> cs2(std::move(cs));
+	check(cs2.length() == 3 && cs.length() == 0,"cset move");
+	// adding beyond the end must construct the gap
+	sset<value> g;
+	g.add(0,value(1.0));
+	g.add(3,value(4.0));
+	check(g.length() == 4 && g[1].d == 0.0 && g[2].d == 0.0
+	   && g[3].d == 4.0,"sset add gap");
+
+	// iset
+	iset<int> i1(3,d);
+	iset<int> & ri = i1;
+	i1 = ri;
+	check(i1.length() == 3 && i1.hasvalue(2) == 1,"iset self assign");
+	iset<int> i2(std::move(i1));
+	check(i2.length() == 3 && i2.hasvalue(3) == 2 && i1.length() == 0,
+		"iset move");
+	i1.add(5);
+	check(i1.length() == 1 && i1.hasvalue(5) == 0,"iset moved-from add");
+	iset<int> i3(1,d);
+	i3 = std::move(i2);
+	check(i3.length() == 3 && i3.getindex(0) == 1,"iset move assign");
+
+	// kfset family
+	ksset<key,pair> k1;
+	k1.add(pair(2,2.0));
+	k1.add(pair(1,1.0));
+	ksset<key,pair> & rk = k1;
+	k1 = rk;
+	check(k1.length() == 2 && k1.haskey(key(1)) == 1,"ksset self assign");
+	ksset<key,pair> k2(std::move(k1));
+	check(k2.length() == 2 && k2[key(2)].d == 2.0 && k1.length() == 0,
+		"ksset move");
+	k1.add(pair(5,5.0));
+	check(k1.length() == 1 && k1.haskey(key(5)) == 0,"ksset moved-from add");
+	ksset<key,pair> k3;
+	k3 = std::move(k2);
+	check(k3.length() == 2 && k3.haskey(key(1)) == 1,"ksset move assign");
+
+	// kiset
+	kiset<key,pair> q1;
+	q1.add(pair(2,2.0));
+	q1.add(pair(1,1.0));
+	kiset<key,pair> & rq = q1;
+	q1 = rq;
+	check(q1.length() == 2 && q1.getindex(0).i == 1,"kiset self assign");
+	kiset<key,pair> q2(std::move(q1));
+	check(q2.length() == 2 && q2.getindex(1).i == 2 && q1.length() == 0,
+		"kiset move");
+	q1.add(pair(5,5.0));
+	check(q1.length() == 1 && q1.haskey(key(5)) == 0,"kiset moved-from add");
+	kiset<key,pair> q3;
+	q3 = std::move(q2);
+	check(q3.length() == 2 && q3.haskey(key(2)) == 0,"kiset move assign");
+
+	// afset family, and asset::remove
+	asset<key,value> s1;
+	s1.add(key(1),value(1.0));
+	s1.add(key(2),value(2.0));
+	s1.add(key(3),value(3.0));
+	asset<key,value> & rs = s1;
+	s1 = rs;
+	check(s1.length() == 3 && s1[key(3)].d == 3.0,"asset self assign");
+	s1.remove(key(2));
+	check(s1.length() == 2 && s1.haskey(key(2)) == UINT_MAX
+	   && s1.haskey(key(3)) == 1 && s1[key(3)].d == 3.0,
+		"asset remove middle");
+	s1.remove(key(3));
+	check(s1.length() == 1 && s1.haskey(key(1)) == 0,"asset remove last");
+	s1.add(key(4),value(4.0));
+	asset<key,value> s2(std::move(s1));
+	check(s2.length() == 2 && s2[key(4)].d == 4.0 && s1.length() == 0,
+		"asset move");
+	s1.add(key(9),value(9.0));
+	check(s1.length() == 1 && s1[key(9)].d == 9.0,"asset moved-from add");
+	asset<key,value> s3;
+	s3 = std::move(s2);
+	check(s3.length() == 2 && s3.getkey(1).i == 4,"asset move assign");
+	aoset<key,value> ao;
+	ao.add(key(2),value(2.0));
+	ao.add(key(1),value(1.0));
+	ao.sort();
+	aoset<key,value> ao2(std::move(ao));
+	check(ao2.length() == 2 && ao2.getkey(0).i == 1 && ao.length() == 0,
+		"aoset move");
+
+	// adding a set (or one of its elements) to itself must throw, since
+	// the buffer can move out from under the reference
+	int threw = 0;
+	try { c.add(c[0]); } catch (const std::invalid_argument &) { threw++; }
+	try { c.add(c); } catch (const std::invalid_argument &) { threw++; }
+	try { i3.add(i3[0]); } catch (const std::invalid_argument &) { threw++; }
+	try { k3.add(k3[key(1)]); } catch (const std::invalid_argument &) { threw++; }
+	try { q3.add(q3[key(1)]); } catch (const std::invalid_argument &) { threw++; }
+	try { s3.add(s3.getkey(0),s3.getvalue(0)); }
+	catch (const std::invalid_argument &) { threw++; }
+	try { s3.add(s3); } catch (const std::invalid_argument &) { threw++; }
+	check(threw == 7 && c.length() == 3 && s3.length() == 2,"add self");
+}
+
+
 int
 main()
 {
@@ -580,5 +702,7 @@ main()
 	test_tree1<ktree_avl<key,pair>>();
 	printf("\nTest 8b:\n");
 	test_tree1<ktree_llrb<key,pair>>();
+	printf("\nTest 9:\n");
+	test_set9();
 	return 0;
 }
