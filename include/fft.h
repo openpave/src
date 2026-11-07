@@ -17,7 +17,7 @@
 
 	The Initial Developer of the Original Software is Jeremy Lea.
 
-	Portions Copyright (C) 2006-2022 OpenPave.org.
+	Portions Copyright (C) 2006-2026 OpenPave.org.
 
 	Contributor(s): Jeremy Lea <reg@openpave.org>.
 
@@ -34,6 +34,7 @@
 
 	History:
 		2008/09/12 - Initial check-in.
+		2026/09/30 - Compile time twiddle tables replace the sin/cos recurrence.
 
 **************************************************************************/
 
@@ -49,20 +50,106 @@ typedef struct {
 	double im;
 } complex;
 
-template<unsigned A, unsigned B, unsigned N = 34, unsigned M = 2>
-struct SIN {
-	static double series() noexcept {
-		return 1-(A*M_PI/B)*(A*M_PI/B)/M/(M+1)
-		       *SIN<A,B,N,M+2>::series();
-	}
-	static double sin() noexcept {
-		return (A*M_PI/B)*SIN<A,B>::series();
+/*
+ * Compile time twiddle factors.  Each stage of size N needs cos and sin of
+ * 2*pi*i/N for i in [0,N/8], so the argument never exceeds pi/4 and a
+ * short Taylor series in Horner form converges to full double precision
+ * (the truncation error at pi/4 is below 1e-24).
+ * The angle is formed as a double-double (pi is split so that the high
+ * part times i is exact) and the low part is folded in with a first order
+ * correction, so the twiddles are not polluted by argument rounding.
+ * Building them at compile time avoids the error growth of the sin/cos
+ * recurrence that was used before, which grew like sqrt(N).
+ *
+ * The tables are evaluated as constant expressions, so they are subject to
+ * the compiler's constexpr step limit.  With the defaults, MSVC and clang
+ * manage N up to 65536; larger sizes need /constexpr:steps (MSVC) or
+ * -fconstexpr-steps (clang).  GCC's default limit is much higher.
+ */
+constexpr double
+fft_sin(double x) noexcept
+{
+	const double x2 = x*x;
+	double s = 1.0;
+	for (unsigned m = 22; m >= 2; m -= 2)
+		s = 1.0 - x2/(m*(m+1))*s;
+	return x*s;
+}
+constexpr double
+fft_cos(double x) noexcept
+{
+	const double x2 = x*x;
+	double s = 1.0;
+	for (unsigned m = 22; m >= 2; m -= 2)
+		s = 1.0 - x2/(m*(m-1))*s;
+	return s;
+}
+constexpr double FFT_PI_HI = 0x1.921FB54p+1;   // pi to 29 bits
+constexpr double FFT_PI_LO = (M_PI - FFT_PI_HI) + 1.2246467991473531772e-16;
+
+template<unsigned N>
+struct fft_twiddles {
+	complex w[N/8+1];
+	constexpr fft_twiddles() noexcept : w() {
+		for (unsigned i = 0; i <= N/8; i++) {
+			const double f = 2.0*i/N;             // exact
+			const double xh = FFT_PI_HI*f;        // exact for i < 2^24
+			const double xl = FFT_PI_LO*f;
+			const double s = fft_sin(xh), c = fft_cos(xh);
+			w[i].re = c - xl*s;
+			w[i].im = s + xl*c;
+		}
 	}
 };
-template<unsigned A, unsigned B, unsigned N>
-struct SIN<A,B,N,N> {
-	static double series() noexcept { return 1.0f; }
+template<unsigned N>
+inline constexpr fft_twiddles<N> fft_twiddle{};
+
+/*
+ * Output ordering.  The split radix recursion leaves the complex transform
+ * in a permuted order: the first half of the array holds the even bins (as
+ * a transform of size N/2, recursively), the third quarter holds the bins
+ * 4k+3 (shifted down by one, so sub-bin k holds bin 4k-1 mod N, because
+ * the twiddle applied is exp(+2 pi i n/N) rather than exp(-6 pi i n/N))
+ * and the last quarter holds the bins 4k+1.  fft_index<N>.bin[p] gives the
+ * frequency bin stored at position p and fft_index<N>.pos[k] gives the
+ * position of bin k, so that transfer functions can be applied in the
+ * frequency domain.  Bins run from 0 to N-1, with bins above N/2 being the
+ * negative frequencies; fft_freq<N>(p) returns the signed frequency.
+ * The real transforms use a packed layout which is not covered here.
+ */
+template<unsigned N>
+struct fft_indices {
+	unsigned bin[N];
+	unsigned pos[N];
+	static constexpr void fill(unsigned * b, unsigned n, unsigned base,
+			unsigned step) noexcept {
+		if (n == 1) {
+			b[0] = base % N;
+		} else if (n == 2) {
+			b[0] = base % N;
+			b[1] = (base + step) % N;
+		} else {
+			fill(b,       n/2, base,          2*step);
+			fill(b+n/2,   n/4, base + N - step, 4*step);
+			fill(b+3*n/4, n/4, base +   step, 4*step);
+		}
+	}
+	constexpr fft_indices() noexcept : bin(), pos() {
+		fill(bin, N, 0, 1);
+		for (unsigned p = 0; p < N; p++)
+			pos[bin[p]] = p;
+	}
 };
+template<unsigned N>
+inline constexpr fft_indices<N> fft_index{};
+
+template<unsigned N>
+constexpr int
+fft_freq(unsigned p) noexcept
+{
+	const unsigned k = fft_index<N>.bin[p];
+	return (k < N/2 ? int(k) : int(k) - int(N));
+}
 
 inline void
 TRANSFORM(complex & a0, complex & a1, complex & a2, complex & a3,
@@ -91,15 +178,13 @@ template<unsigned N>
 inline void
 fftc(complex * a) noexcept
 {
-	constexpr const unsigned n = N/8;
+	constexpr unsigned n = N/8;
 	TRANSFORM(a[0],a[2*n],a[4*n],a[6*n],1.0,0.0);
 	TRANSFORM(a[n],a[3*n],a[5*n],a[7*n],M_SQRT1_2,M_SQRT1_2);
-	double wt = -SIN<1,N>::sin(), wpr = -2.0*wt*wt, wpi = -SIN<2,N>::sin();
-	double wr = 1.0, wi = 0.0;
+	const complex * w = fft_twiddle<N>.w;
 	for (unsigned i = 1; i < n; i++) {
-		wt = wr; wr += wr*wpr - wi*wpi; wi += wi*wpr + wt*wpi;
-		TRANSFORM(a[    i],a[2*n+i],a[4*n+i],a[6*n+i],wr,-wi);
-		TRANSFORM(a[2*n-i],a[4*n-i],a[6*n-i],a[8*n-i],-wi,wr);
+		TRANSFORM(a[    i],a[2*n+i],a[4*n+i],a[6*n+i],w[i].re,w[i].im);
+		TRANSFORM(a[2*n-i],a[4*n-i],a[6*n-i],a[8*n-i],w[i].im,w[i].re);
 	}
 	fftc<N/2>(a);
 	fftc<N/4>(a+  N/2);
@@ -140,15 +225,13 @@ template<unsigned N>
 inline void
 fftr(double * a) noexcept
 {
-	const unsigned n = N/8;
+	constexpr unsigned n = N/8;
 	R(a[  0],a[    1],a[4*n],a[4*n+1],1.0,0.0);
 	R(a[2*n],a[2*n+1],a[6*n],a[6*n+1],M_SQRT1_2,M_SQRT1_2);
-	double wt = -SIN<1,N>::sin(), wpr = -2.0*wt*wt, wpi = -SIN<2,N>::sin();
-	double wr = 1.0, wi = 0.0;
+	const complex * w = fft_twiddle<N>.w;
 	for (unsigned i = 1; i < n; i++) {
-		wt = wr; wr += wr*wpr - wi*wpi; wi += wi*wpr + wt*wpi;
-		R(a[    2*i],a[    1+2*i],a[4*n+2*i],a[4*n+1+2*i],wr,-wi);
-		R(a[4*n-2*i],a[4*n+1-2*i],a[8*n-2*i],a[8*n+1-2*i],-wi,wr);
+		R(a[    2*i],a[    1+2*i],a[4*n+2*i],a[4*n+1+2*i],w[i].re,w[i].im);
+		R(a[4*n-2*i],a[4*n+1-2*i],a[8*n-2*i],a[8*n+1-2*i],w[i].im,w[i].re);
 	}
 	fftr<N/2>(a);
 	fftc<N/4>(reinterpret_cast<complex *>(a+N/2));
@@ -198,15 +281,13 @@ fftc_un(complex * a) noexcept
 	fftc_un<N/2>(a);
 	fftc_un<N/4>(a+  N/2);
 	fftc_un<N/4>(a+3*N/4);
-	const unsigned n = N/8;
+	constexpr unsigned n = N/8;
 	UNTRANSFORM(a[0],a[2*n],a[4*n],a[6*n],1.0,0.0);
 	UNTRANSFORM(a[n],a[3*n],a[5*n],a[7*n],M_SQRT1_2,M_SQRT1_2);
-	double wt = -SIN<1,N>::sin(), wpr = -2.0*wt*wt, wpi = -SIN<2,N>::sin();
-	double wr = 1.0, wi = 0.0;
+	const complex * w = fft_twiddle<N>.w;
 	for (unsigned i = 1; i < n; i++) {
-		wt = wr; wr += wr*wpr - wi*wpi; wi += wi*wpr + wt*wpi;
-		UNTRANSFORM(a[    i],a[2*n+i],a[4*n+i],a[6*n+i],wr,-wi);
-		UNTRANSFORM(a[2*n-i],a[4*n-i],a[6*n-i],a[8*n-i],-wi,wr);
+		UNTRANSFORM(a[    i],a[2*n+i],a[4*n+i],a[6*n+i],w[i].re,w[i].im);
+		UNTRANSFORM(a[2*n-i],a[4*n-i],a[6*n-i],a[8*n-i],w[i].im,w[i].re);
 	}
 }
 template<>
@@ -248,15 +329,13 @@ fftr_un(double * a) noexcept
 {
 	fftc_un<N/4>(reinterpret_cast<complex *>(a + N/2));
 	fftr_un<N/2>(a);
-	const unsigned n = N/8;
+	constexpr unsigned n = N/8;
 	V(a[  0],a[    1],a[4*n],a[4*n+1],1.0,0.0);
 	V(a[2*n],a[2*n+1],a[6*n],a[6*n+1],M_SQRT1_2,M_SQRT1_2);
-	double wt = -SIN<1,N>::sin(), wpr = -2.0*wt*wt, wpi = -SIN<2,N>::sin();
-	double wr = 1.0, wi = 0.0;
+	const complex * w = fft_twiddle<N>.w;
 	for (unsigned i = 1; i < n; i++) {
-		wt = wr; wr += wr*wpr - wi*wpi; wi += wi*wpr + wt*wpi;
-		V(a[    2*i],a[    1+2*i],a[4*n+2*i],a[4*n+1+2*i],wr,-wi);
-		V(a[4*n-2*i],a[4*n+1-2*i],a[8*n-2*i],a[8*n+1-2*i],-wi,wr);
+		V(a[    2*i],a[    1+2*i],a[4*n+2*i],a[4*n+1+2*i],w[i].re,w[i].im);
+		V(a[4*n-2*i],a[4*n+1-2*i],a[8*n-2*i],a[8*n+1-2*i],w[i].im,w[i].re);
 	}
 }
 template<>
@@ -320,6 +399,61 @@ fftr_mul<2>(double * a, const double * b) noexcept
 {
 	a[0] *= b[0];
 	a[1] *= b[1];
+}
+
+/*
+ * Two dimensional complex transforms of an R by C array stored row major,
+ * so element (r,c) is a[r*C+c].  The rows are transformed in place and
+ * then each column is gathered into a buffer on the stack, transformed and
+ * scattered back.  The output is permuted in both directions, so position
+ * (pr,pc) holds bins (fft_index<R>.bin[pr],fft_index<C>.bin[pc]).  Since
+ * the permutation is separable, pointwise products and scaling are just the
+ * one dimensional versions applied to all R*C elements.
+ */
+template<unsigned R, unsigned C>
+inline void
+fftc2(complex * a) noexcept
+{
+	for (unsigned r = 0; r < R; r++)
+		fftc<C>(a + r*C);
+	complex t[R];
+	for (unsigned c = 0; c < C; c++) {
+		for (unsigned r = 0; r < R; r++)
+			t[r] = a[r*C+c];
+		fftc<R>(t);
+		for (unsigned r = 0; r < R; r++)
+			a[r*C+c] = t[r];
+	}
+}
+
+template<unsigned R, unsigned C>
+inline void
+fftc2_un(complex * a) noexcept
+{
+	complex t[R];
+	for (unsigned c = 0; c < C; c++) {
+		for (unsigned r = 0; r < R; r++)
+			t[r] = a[r*C+c];
+		fftc_un<R>(t);
+		for (unsigned r = 0; r < R; r++)
+			a[r*C+c] = t[r];
+	}
+	for (unsigned r = 0; r < R; r++)
+		fftc_un<C>(a + r*C);
+}
+
+template<unsigned R, unsigned C>
+inline void
+fftc2_scale(complex * a) noexcept
+{
+	fftc_scale<R*C>(a);
+}
+
+template<unsigned R, unsigned C>
+inline void
+fftc2_mul(complex * a, const complex * b) noexcept
+{
+	fftc_mul<R*C>(a,b);
 }
 
 } // namespace OP
