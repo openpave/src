@@ -179,3 +179,7 @@ public/system/lib
 .bower-registry/
 .bower-tmp/
 .tmp/
+
+# WebAssembly build products (copied here for test_wasm.html)
+wasm/openpave.js
+wasm/openpave.wasm

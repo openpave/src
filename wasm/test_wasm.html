@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+  <script type="module">
+    import OP from './openpave.js';
+    OP().then(function(Module) {
+        console.log(Module);
+        var p = new Module.point2d(0,0);
+        console.log(p);
+        var z = new Module.point3d(0,0,0);
+        console.log(z);
+        var LE = new Module.LEsystem();
+        console.log(LE);
+        LE.addlayer(0.0,1.0,0.5);
+        LE.addload(p,0,1.0,1.0);
+        LE.addpoint(z,0);
+        LE.calculate();
+    	var d1 = LE.result(z,0);
+        console.log(LE);
+        console.log(d1);
+        var dz = d1.result(Module.pavedata.type.deflct,
+          Module.pavedata.direction.zz);
+        console.log(dz);
+        LE.delete();
+        
+        var Bowl = new Module.LEbackcalc()
+        Bowl.addlayer(0.0,1.0,0.5);
+        Bowl.addload(p,0,1.0,1.0);
+        Bowl.adddefl(z,0.15);
+        Bowl.backcalc();
+        Bowl.delete();
+        z.delete();
+        p.delete();
+      }
+    );
+  </script>
+</html>
