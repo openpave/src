@@ -121,3 +121,8 @@ endif
 if get_option('tests').disable_auto_if(not standalone).allowed()
 	subdir('test')
 endif
+node = find_program('node',
+	required: get_option('node').disable_auto_if(not standalone))
+if node.found()
+	subdir('node')
+endif

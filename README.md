@@ -36,6 +36,10 @@ library, the `libop` shared library (the C API), `fem3d` and the test
 programs. `-Dlibop=disabled`, `-Dfem3d=disabled` and `-Dtests=disabled`
 turn parts off.
 
+The Node.js addon in `node/` (a wrapper for the `libop` C API) is built
+as well if `node` is found and `npm install` has been run in `node/`.
+It is left in the build directory as `node/openpave.node`.
+
 There is no configure step for the sources themselves. To compile them
 from another build system (node-gyp, for example), list the files in
 `src/` that you need, add `include/` and `src/` to the include path, and

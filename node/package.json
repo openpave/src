@@ -1,0 +1,12 @@
+{
+  "name": "openpave",
+  "version": "1.0.0",
+  "description": "OpenPave.org Node.js module (a wrapper for the libop C API)",
+  "private": true,
+  "gypfile": false,
+  "license": "SEE LICENSE IN ../LICENSE",
+  "devDependencies": {
+    "node-addon-api": "^8.0.0",
+    "node-api-headers": "^1.0.0"
+  }
+}

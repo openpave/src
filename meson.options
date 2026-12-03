@@ -2,5 +2,7 @@ option('libop', type: 'feature', value: 'auto',
 	description: 'Build the libop shared library (the C API)')
 option('fem3d', type: 'feature', value: 'auto',
 	description: 'Build the fem3d program')
+option('node', type: 'feature', value: 'auto',
+	description: 'Build the Node.js addon (needs node, and npm install in node/)')
 option('tests', type: 'feature', value: 'auto',
 	description: 'Build the test programs')

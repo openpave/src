@@ -153,6 +153,17 @@ OP_LE_RemovePoints(const long token) noexcept;
 int OP_EXPORT
 OP_LE_Calculate(const long token, const unsigned flags) noexcept;
 
+/*
+ * The number of load groups, and the number of result points available
+ * after a calculation (the size needed for OP_LE_Results).  These return
+ * -1 for a bad token.
+ */
+int OP_EXPORT
+OP_LE_NumGroups(const long token) noexcept;
+
+int OP_EXPORT
+OP_LE_NumResults(const long token) noexcept;
+
 int OP_EXPORT
 OP_LE_Result(const long token, const unsigned i, double res[27]) noexcept;
 

@@ -28,7 +28,14 @@
 
 *************************************************************************/
 
-#if defined(XP_PC)
+/*
+ * If LIBOP_STATIC is defined then this file is being compiled into
+ * something else (the node addon, for example), which must provide
+ * OP::event_msg() itself.
+ */
+#if defined(LIBOP_STATIC)
+#include <float.h>
+#elif defined(XP_PC)
 #include <windows.h>
 
 BOOL WINAPI
@@ -62,7 +69,7 @@ DllMain(HANDLE, DWORD fdwReason, LPVOID) noexcept
 
 using namespace OP;
 
-#if defined(XP_PC)
+#if defined(XP_PC) && !defined(LIBOP_STATIC)
 /*
  * Windows error event handler.
  */
@@ -572,6 +579,26 @@ OP_LE_Calculate(const long token, const unsigned flags) noexcept
 	_clearfp();
 #endif
 	return rv;
+}
+
+int OP_EXPORT
+OP_LE_NumGroups(const long token) noexcept
+{
+	if (!lesystems.haskey(token)) {
+		event_msg(EVENT_ERROR, "Invalid token!");
+		return -1;
+	}
+	return int(lesystems.get_noexcept(token)->groups());
+}
+
+int OP_EXPORT
+OP_LE_NumResults(const long token) noexcept
+{
+	if (!lesystems.haskey(token)) {
+		event_msg(EVENT_ERROR, "Invalid token!");
+		return -1;
+	}
+	return int(lesystems.get_noexcept(token)->results());
 }
 
 int OP_EXPORT
