@@ -1,0 +1,6 @@
+option('libop', type: 'feature', value: 'auto',
+	description: 'Build the libop shared library (the C API)')
+option('fem3d', type: 'feature', value: 'auto',
+	description: 'Build the fem3d program')
+option('tests', type: 'feature', value: 'auto',
+	description: 'Build the test programs')

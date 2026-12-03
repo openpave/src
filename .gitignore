@@ -6,7 +6,7 @@ config-defs.h
 opconfig
 .opconfig.mk
 .opconfig.out
-op-dbg/
+op-*/
 
 .hg/
 

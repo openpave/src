@@ -19,6 +19,29 @@ it is hoped that this will change quickly! OpenPave.org code is not intended
 to compete with commercial offerings, and currently only includes the
 calculation 'engines', and no user interface code.
 
+Building
+--------
+
+The code is built with [Meson](https://mesonbuild.com) and Ninja
+(`pip install meson ninja`), using any C++20 compiler:
+
+    meson setup op-dbg                        # debug build
+    meson setup op-opt --buildtype=release    # optimised build
+    meson compile -C op-dbg
+    meson test -C op-dbg
+
+On Windows add `--vsenv` to the `meson setup` command so that Visual C++
+is found without a developer command prompt. This builds the core static
+library, the `libop` shared library (the C API), `fem3d` and the test
+programs. `-Dlibop=disabled`, `-Dfem3d=disabled` and `-Dtests=disabled`
+turn parts off.
+
+There is no configure step for the sources themselves. To compile them
+from another build system (node-gyp, for example), list the files in
+`src/` that you need, add `include/` and `src/` to the include path, and
+force `include/config.h` into every file (`-include config.h`, or
+`-FIconfig.h` for Visual C++).
+
 OpenPave.org code is distributed under the Academic Development and
 Distribution License, which is similar to the Mozilla Public License (which
 is used by the Firefox webbrowser), with an added clause requiring that code

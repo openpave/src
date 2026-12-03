@@ -1,9 +1,0 @@
-#!gmake
-#
-
-topsrcdir	= @top_srcdir@
-srcdir		= @srcdir@
-
-include @OBJDIR@/build/autoconf.mk
-
-include $(topsrcdir)/build/rules.mk
