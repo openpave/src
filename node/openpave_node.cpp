@@ -542,9 +542,7 @@ HT_Init(const Napi::CallbackInfo & info)
 	const double dt = a.num();
 	const long t = OP_HT_Init(unsigned(h.size()),ptr(h),ptr(D),
 		unsigned(nd.size()),ptr(nd),ptr(nt),nw,dt);
-	// Zero is both the failure value and a possible token, so use the
-	// error message to tell.
-	if (!last_error.empty())
+	if (t == 0)
 		a.error();
 	return Napi::Number::New(info.Env(),double(t));
 }

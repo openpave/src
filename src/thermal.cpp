@@ -111,8 +111,10 @@ FEMthermal::FEMthermal(unsigned nl, const double * lh, const double * ld,
 	memset(Kt,0,n*sizeof(double));
 	memset(Kb,0,n*sizeof(double));
 	for (j = 0, il = 0; j < n - w; j += w) {
-		while (lb[il] <= nd[j])
+		while (il < nl && lb[il] <= nd[j])
 			il++;
+		if (il == nl)
+			throw std::logic_error("Node coordinates extend below the layers!");
 		if (lb[il] - lh[il] > nd[j] || lb[il] < nd[j+w])
 			throw std::logic_error("Node coordinates and layers do not align!");
 		const double d = ld[il]*2/(nd[j+w]-nd[j]);
@@ -200,7 +202,8 @@ FEMthermal::interpolate(unsigned np, const double * pd, double * pt)
 {
 	unsigned i, j;
 
-	for (i = 0, j = 0; i < np; i++) {
+	// j is the end node of the current element, so it is never zero.
+	for (i = 0, j = w; i < np; i++) {
 		if (pd[i] <= nd[0]) {
 			pt[i] = nt[0];
 			continue;
@@ -210,7 +213,10 @@ FEMthermal::interpolate(unsigned np, const double * pd, double * pt)
 			continue;
 		}
 		// Find element end node depth greater than or equal to
-		// current interolation depth
+		// current interolation depth.  The search carries on from the
+		// last point, so start again if this one is above that element.
+		if (pd[i] <= nd[j-w])
+			j = w;
 		while (pd[i] > nd[j])
 			j += w;
 		if (pd[i] == nd[j]) {

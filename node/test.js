@@ -115,6 +115,7 @@ assert.throws(() => OP.OP_LE_BackCalc(1e-4, 0, 1e-12, 12, [], [], [], [],
 // Heat transfer: a uniform temperature with a matching surface stays put.
 const nd = [0, 50, 100, 200, 300];
 const ht = OP.OP_HT_Init([100, 200], [0.5, 0.5], nd, nd.map(() => 20), 1, 1);
+assert.notStrictEqual(ht, 0, 'a token is never zero');
 OP.OP_HT_Step(ht, [20, 20, 20], 20);
 const temps = OP.OP_HT_Interpolate(ht, [25, 150, 250]);
 assert.strictEqual(temps.length, 3);
@@ -123,5 +124,15 @@ for (const x of temps)
 OP.OP_HT_Reset(ht);
 assert.throws(() => OP.OP_HT_Init([100, 200], [0.5, 0.5], nd,
 	nd.map(() => 20), 3, 1), /bandwidth/);
+// The depths to interpolate at can be in any order.
+const nd2 = [0, 100, 200, 300];
+const ht2 = OP.OP_HT_Init([300], [0.5], nd2, [0, 10, 40, 90], 1, 1);
+const temps2 = OP.OP_HT_Interpolate(ht2, [250, 50, 300, 100, 150, 0]);
+[65, 5, 90, 10, 25, 0].forEach((y, i) =>
+	close(temps2[i], y, 1e-9, 'unsorted temperature'));
+OP.OP_HT_Reset(ht2);
+// A mesh that goes below the last layer is an error.
+assert.throws(() => OP.OP_HT_Init([100, 100], [0.5, 0.5], nd2,
+	nd2.map(() => 20), 1, 1), /below the layers/);
 
 console.log('node addon: all tests passed');

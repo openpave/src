@@ -754,7 +754,7 @@ OP_HT_Init(const unsigned nl, const double * h, const double * D,
 	       const unsigned nw, const double dt) noexcept
 {
 	unsigned i;
-	long token = 0;
+	long token = 1;
 
 	if (!(nw == 1 || nw == 2 || nw == 4)) {
 		event_msg(EVENT_WARN,"Invalid bandwidth!");

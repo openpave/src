@@ -204,6 +204,10 @@ OP_LE_BackCalc(
 	const double * dz               // Deflections
 ) noexcept;
 
+/*
+ * Returns a token for the new system (which is never zero), or zero if
+ * it failed.
+ */
 long OP_EXPORT
 OP_HT_Init(const unsigned nl, const double * h, const double * D,
 	       const unsigned nn, const double * nd, const double * nt,
