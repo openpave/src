@@ -72,6 +72,11 @@ else
 		'-Wsign-promo',
 	)
 endif
+# None of the code needs RTTI, and the WebAssembly module is smaller
+# without it (see wasm/meson.build).
+if host_machine.system() == 'emscripten'
+	build_args += ['-fno-rtti']
+endif
 
 inc = include_directories('include', 'src')
 
