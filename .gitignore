@@ -183,3 +183,10 @@ public/system/lib
 # WebAssembly build products (copied here for test_wasm.html)
 wasm/openpave.js
 wasm/openpave.wasm
+
+# MEX files built by matlab/build.m
+*.mex
+*.mexw64
+*.mexa64
+*.mexmaci64
+*.mexmaca64

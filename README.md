@@ -47,6 +47,10 @@ directory. To just install the module, without building anything else,
 use `pip install .` instead; see `python/README.md` for that, and for how
 to use it.
 
+The MATLAB class in `matlab/` (the same wrapper again, which also works
+in GNU Octave) is not built by Meson: run `build` in that directory from
+MATLAB. See `matlab/README.md`.
+
 There is no configure step for the sources themselves. To compile them
 from another build system (node-gyp, for example), list the files in
 `src/` that you need, add `include/` and `src/` to the include path, and
