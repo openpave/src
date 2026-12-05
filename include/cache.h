@@ -115,14 +115,12 @@ public:
 			c = c->next;
 		}
 	}
-	static slab_cache* create() {
-		void* p;
-		slab_cache* c;
-
-		p = malloc(page_size);
-		if (p == nullptr)
+	[[nodiscard]] static slab_cache* create() {
+		void* p = malloc(page_size);
+		if (p == nullptr) {
 			throw std::bad_alloc();
-		c = new(p) slab_cache();
+		}
+		slab_cache * c = new(p) slab_cache();
 		c->mark = c;
 		return c;
 	}
@@ -165,8 +163,7 @@ private:
 		return s + (16 - s % 16) % 16;
 	}
 	static void* align(const void* p) noexcept {
-		const uintptr_t s = reinterpret_cast<uintptr_t>(p);
-		return reinterpret_cast<void*>(align(s));
+		return reinterpret_cast<void*>(align(reinterpret_cast<uintptr_t>(p)));
 	}
 	void* operator new (size_t, void* p) noexcept {
 		return p;

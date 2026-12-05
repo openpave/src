@@ -43,7 +43,7 @@ template<typename T>
 class autodelete
 {
 public:
-	autodelete(T * p) noexcept
+	explicit autodelete(T * p) noexcept
 	  : ptr(p) {
 	}
 	~autodelete() {
@@ -59,16 +59,22 @@ public:
 		std::swap(ptr,a.ptr);
 		return *this;
 	}
-	T & operator [] (int i) noexcept {
+	T & operator [] (std::size_t i) noexcept {
 		return ptr[i];
 	}
-	T & operator [] (unsigned i) noexcept {
+	const T & operator [] (std::size_t i) const noexcept {
 		return ptr[i];
 	}
 	T & operator * () noexcept {
 		return *ptr;
 	}
+	T & operator * () const noexcept {
+		return *ptr;
+	}
 	T * operator -> () noexcept {
+		return ptr;
+	}
+	T * operator -> () const noexcept {
 		return ptr;
 	}
 	operator T * () noexcept {
@@ -79,7 +85,7 @@ public:
 	}
 
 private:
-	T * ptr;
+	T * ptr = nullptr;
 };
 
 } // namespace OP
