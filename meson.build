@@ -17,7 +17,7 @@
 project('openpave', 'cpp',
 	version: '1.0.0',
 	license: 'ADDL-1.0',
-	meson_version: '>=1.1.0',
+	meson_version: '>=1.3.0',
 	default_options: [
 		'cpp_std=c++20',
 		'warning_level=2',
@@ -129,4 +129,9 @@ node = find_program('node',
 	required: get_option('node').disable_auto_if(not standalone))
 if node.found()
 	subdir('node')
+endif
+py = import('python').find_installation(
+	required: get_option('python').disable_auto_if(not standalone))
+if py.found()
+	subdir('python')
 endif

@@ -4,5 +4,7 @@ option('fem3d', type: 'feature', value: 'auto',
 	description: 'Build the fem3d program')
 option('node', type: 'feature', value: 'auto',
 	description: 'Build the Node.js addon (needs node, and npm install in node/)')
+option('python', type: 'feature', value: 'auto',
+	description: 'Build the Python extension module (needs the Python headers)')
 option('tests', type: 'feature', value: 'auto',
 	description: 'Build the test programs')
