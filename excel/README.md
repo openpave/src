@@ -1,0 +1,71 @@
+OpenPave for Excel
+==================
+
+`openpave.xlsm` is a workbook which does layered elastic calculations and
+back-calculation in Excel, by calling the `libop` shared library from
+Visual Basic. It has three sheets:
+
+- **Layer Elastic** calculates the deflections, stresses and strains at any
+  number of points, for a set of layers and circular loads.
+- **Backcalculation** finds the layer moduli which best reproduce a
+  measured deflection bowl, starting from the moduli in the layer table,
+  which it then replaces with its answer.
+- **Manual Backcalculation** shows the deflection bowl for the moduli in
+  the layer table beside the measured one, so that you can adjust them
+  yourself. The Snapshot button keeps a copy of the layers and the bowl
+  below the tables, to compare with later attempts.
+
+Every sheet recalculates as soon as one of its tables is edited. The tables
+grow as you fill in their blank last row, and a row which is cleared is
+removed. Cells which are not valid are marked, and nothing is calculated
+until they are fixed.
+
+Lengths are in mm, loads in kN, moduli in MPa, and pressures and stresses
+in kPa. Compression is negative, and shear strains are engineering strains.
+The bowl is measured on the surface along the X axis, and the error below it
+is the root of the sum of the squared errors.
+On the Backcalculation sheet the cell below the settings says whether the
+search converged. If it did not, the moduli are the best that it found.
+
+Using it
+--------
+
+The workbook needs Excel on Windows, with the library in the same folder:
+`libop64.dll` for 64 bit Excel, or `libop.dll` for 32 bit Excel. That must
+be a folder on the computer (not one that Excel opens through a web
+address, as it does for some cloud storage), and macros have to be enabled.
+
+It does not work in Excel on a Mac any more, because Excel there will no
+longer load a library like this one. The Visual Basic still has the
+declarations for it.
+
+Packaging it
+------------
+
+Build `libop` for release with the static C runtime, so that it needs
+nothing else installed, once from a 64 bit and once from a 32 bit Visual
+C++ command prompt:
+
+    meson setup op-dist64 --buildtype=release -Db_vscrt=mt
+    meson compile -C op-dist64
+
+and the same for `op-dist32`. Then
+
+    python excel/package.py --win64 op-dist64 --win32 op-dist32
+
+writes `openpave-YYYYMMDD.zip`, holding the workbook, the libraries under
+the names above, and the license.
+
+Changing it
+-----------
+
+`Module1.bas` and the `.cls` files are the Visual Basic from the workbook,
+exported so that changes to it can be seen. The workbook is what is used:
+edit the code there (Alt+F11), export the modules again over these files,
+and sign the project again, since any change removes the signature.
+
+All of the code is in `Module1`; the sheet modules (`LE`, `BC` and `MB`)
+only pass on changes to the tables. The tables are named ranges (Layers,
+Loads, Points, Bowl and Settings). On the first sheet the names belong to
+the workbook, and on the others to the sheet, so `Range("Layers")` is
+always the table on the active sheet.

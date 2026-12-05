@@ -51,6 +51,10 @@ The MATLAB class in `matlab/` (the same wrapper again, which also works
 in GNU Octave) is not built by Meson: run `build` in that directory from
 MATLAB. See `matlab/README.md`.
 
+The Excel workbook in `excel/` calls the `libop` shared library from
+Visual Basic, for layered elastic calculations and back-calculation. See
+`excel/README.md` for how to package it with the library.
+
 There is no configure step for the sources themselves. To compile them
 from another build system (node-gyp, for example), list the files in
 `src/` that you need, add `include/` and `src/` to the include path, and

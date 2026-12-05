@@ -708,11 +708,11 @@ OP_LE_BackCalc(
 {
 	LEbackcalc pave;
 	unsigned i;
-	bool rv = false;
+	int rv = 0;
 
 	if (nd > 1 && na > 1) {
 		event_msg(EVENT_ERROR, "Can only have one load location with multiple drops!");
-		return true;
+		return -1;
 	}
 	pave.setup(p,n,t,m);
 	try {
@@ -733,12 +733,12 @@ OP_LE_BackCalc(
 			for (i = 0; i < np; i++)
 				pave.adddefl(point3d(px[i],py[i],0),dz[i]);
 		}
-		rv = pave.backcalc();
+		rv = (pave.backcalc() ? 1 : 0);
 		for (i = 0; i < pave.layers(); i++)
 			E[i] = pave.layer(i).emod();
 	} catch (const std::exception & e) {
 		event_msg(EVENT_ERROR,e.what());
-		rv = true;
+		rv = -1;
 	}
 #if defined(_MSC_VER) || defined(__MINGW32__)
 	_clearfp();

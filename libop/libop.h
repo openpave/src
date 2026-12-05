@@ -46,13 +46,15 @@ BEGIN_C_DECLS
  *  16-21: exx, eyy, ezz, exy, exz, eyz
  *  22-27: ep1, ep2, ep3, es1, es2, es3
  *
- * For Visual Basic use:
-Declare Function OP_LE_Calc Lib "libop.dll" Alias "_OP_LE_Calc@68" ( _
-	ByVal flags as Long,
-	ByVal nl As Long, h As Double, E As Double, v As Double, f As Double_
-	ByVal na As Long, Ax As Double, Ay As Double, Al As Double, Ap As Double, Ar as Double_
+ * For Visual Basic (in 64 bit Office) use:
+Declare PtrSafe Function OP_LE_Calc Lib "libop.dll" (ByVal flags As Long, _
+	ByVal nl As Long, h As Double, E As Double, v As Double, f As Double, _
+	ByVal na As Long, Ax As Double, Ay As Double, Al As Double, Ap As Double, Ar As Double, _
 	ByVal np As Long, Px As Double, Py As Double, Pz As Double, Pl As Long, Res As Double) _
   As Long
+ * and pass the first element of each array.  In 32 bit Office the name
+ * needs Alias "_OP_LE_Calc@72".  See excel/Module1.bas for a working
+ * example.
  *
  * Note: VB uses Fortan array storage (cols first) so the results are Res(1,i).
  */
@@ -180,6 +182,11 @@ OP_LE_GroupResults(const long token, const unsigned g, double (* res)[27]) noexc
 int OP_EXPORT
 OP_LE_Reset(const long token) noexcept;
 
+/*
+ * Unlike the other functions, this returns 1 if the backcalculation
+ * converged and 0 if it did not (E has the best moduli that were found
+ * either way), or -1 if it failed, which leaves E alone.
+ */
 int OP_EXPORT
 OP_LE_BackCalc(
 	const double p,                 // Precision (typically 1e-4 mm)

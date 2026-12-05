@@ -527,9 +527,8 @@ LE_BackCalc(args & a)
 		a.raise(PyExc_ValueError,
 			"al and ap must have a value for each load");
 	}
-	// Unlike the other functions, this returns true if it converged,
-	// and also true if there was an error, so use the error message to
-	// tell those apart.
+	// Unlike the other functions, this returns 1 if it converged, 0 if it
+	// did not, and -1 if there was an error, which also leaves a message.
 	const int rv = OP_LE_BackCalc(p,n,t,m,unsigned(h.size()),ptr(h),E.data(),
 		ptr(v),ptr(f),unsigned(ax.size()),ptr(ax),ptr(ay),ptr(al),ptr(ap),
 		ptr(ar),unsigned(px.size()),unsigned(nd),ptr(px),ptr(py),ptr(dz));
