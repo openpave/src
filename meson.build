@@ -82,7 +82,6 @@ sys_deps = [
 
 # The core code, as a static library.
 openpave_lib = static_library('openpave',
-	'src/dcp.cpp',
 	'src/linalg.cpp',
 	'src/numerics.cpp',
 	'src/pavement.cpp',
