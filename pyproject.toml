@@ -38,6 +38,7 @@ setup = [
 	'-Dlibop=disabled',
 	'-Dfem3d=disabled',
 	'-Dnode=disabled',
+	'-Dcsharp=disabled',
 	'-Dtests=disabled',
 ]
 # Leave out the import library that is made on Windows.

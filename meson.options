@@ -6,5 +6,7 @@ option('node', type: 'feature', value: 'auto',
 	description: 'Build the Node.js addon (needs node, and npm install in node/)')
 option('python', type: 'feature', value: 'auto',
 	description: 'Build the Python extension module (needs the Python headers)')
+option('csharp', type: 'feature', value: 'auto',
+	description: 'Build the C# classes (the C# itself needs a C# compiler)')
 option('tests', type: 'feature', value: 'auto',
 	description: 'Build the test programs')

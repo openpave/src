@@ -55,6 +55,10 @@ The Excel workbook in `excel/` calls the `libop` shared library from
 Visual Basic, for layered elastic calculations and back-calculation. See
 `excel/README.md` for how to package it with the library.
 
+The C# classes in `csharp/` are modelled on the C++ ones. Meson builds the
+shared library that they need, and compiles them if it finds a C# compiler;
+`-Dcsharp=disabled` turns this off. See `csharp/README.md`.
+
 There is no configure step for the sources themselves. To compile them
 from another build system (node-gyp, for example), list the files in
 `src/` that you need, add `include/` and `src/` to the include path, and

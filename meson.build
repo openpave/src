@@ -135,3 +135,6 @@ py = import('python').find_installation(
 if py.found()
 	subdir('python')
 endif
+if get_option('csharp').disable_auto_if(not standalone).allowed()
+	subdir('csharp')
+endif
