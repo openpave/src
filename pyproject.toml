@@ -39,6 +39,7 @@ setup = [
 	'-Dfem3d=disabled',
 	'-Dnode=disabled',
 	'-Dcsharp=disabled',
+	'-Djava=disabled',
 	'-Dtests=disabled',
 ]
 # Leave out the import library that is made on Windows.

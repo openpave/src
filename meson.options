@@ -8,5 +8,7 @@ option('python', type: 'feature', value: 'auto',
 	description: 'Build the Python extension module (needs the Python headers)')
 option('csharp', type: 'feature', value: 'auto',
 	description: 'Build the C# classes (the C# itself needs a C# compiler)')
+option('java', type: 'feature', value: 'auto',
+	description: 'Build the Java classes (needs a Java Development Kit)')
 option('tests', type: 'feature', value: 'auto',
 	description: 'Build the test programs')

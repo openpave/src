@@ -59,6 +59,10 @@ The C# classes in `csharp/` are modelled on the C++ ones. Meson builds the
 shared library that they need, and compiles them if it finds a C# compiler;
 `-Dcsharp=disabled` turns this off. See `csharp/README.md`.
 
+The Java classes in `java/` are much the same as the C# ones. Meson builds
+them, and the shared library that they need, if it finds a Java Development
+Kit; `-Djava=disabled` turns this off. See `java/README.md`.
+
 There is no configure step for the sources themselves. To compile them
 from another build system (node-gyp, for example), list the files in
 `src/` that you need, add `include/` and `src/` to the include path, and

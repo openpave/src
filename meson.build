@@ -138,3 +138,6 @@ endif
 if get_option('csharp').disable_auto_if(not standalone).allowed()
 	subdir('csharp')
 endif
+if get_option('java').disable_auto_if(not standalone).allowed()
+	subdir('java')
+endif
