@@ -307,6 +307,9 @@ static class Test
 		raises<ArgumentException>("temperature for each node", () => new FemThermal(
 			new double[] { 100, 200 }, new double[] { 0.5, 0.5 }, nd, new double[] { 20 }),
 			"too few temperatures");
+		raises<ArgumentException>("Time step", () => new FemThermal(
+			new double[] { 100, 200 }, new double[] { 0.5, 0.5 }, nd, nt, 0),
+			"no time step");
 		// The depths to interpolate at can be in any order.
 		nd = new double[] { 0, 100, 200, 300 };
 		using (FemThermal t = new FemThermal(new double[] { 300 }, new double[] { 0.5 },
