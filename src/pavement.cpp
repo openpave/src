@@ -594,13 +594,10 @@ static double gf[NGQP+1][NGQP];
  * find the zeros of the various bessel functions...
  */
 static void
-initarrays() noexcept
+fillarrays() noexcept
 {
 	unsigned ib;
-	static bool done = false;
 
-	if (done)
-		return;
 	memset(gu,0,sizeof(double)*(NGQP+1)*NGQP);
 	memset(gf,0,sizeof(double)*(NGQP+1)*NGQP);
 	for (ib = 1; ib <= NGQP; ib++) {
@@ -675,7 +672,18 @@ initarrays() noexcept
 		}
 		j0p[ib] *= j0r[ib]/x2, j0m[ib] *= j0r[ib]/x2;
 	}
-	done = true;
+}
+
+/*
+ * Fill the arrays the first time that they are needed.  The language
+ * makes sure that a local static is only initialised once, even if
+ * several threads get here together.
+ */
+static void
+initarrays() noexcept
+{
+	static const bool done = (fillarrays(), true);
+	(void)done;
 }
 
 // These are the asymptotic expansions of the integrals of J1(ma)*J0(mr)
@@ -1576,8 +1584,9 @@ quad8_vdp(double r, double z, double a, double v, double A = 0.0,
 	static constexpr const double w[9] =
 		{3956, 23552, -3712, 41984, -18160, 41984, -3712, 23552, 3956};
 	static constexpr const double dw = 14175;
-	static unsigned level = 0;
-	static double tol = 1e-6;
+	// These belong to the calculation which is going on in this thread.
+	static thread_local unsigned level = 0;
+	static thread_local double tol = 1e-6;
 	double h, t, Q1 = 0.0, Q2 = 0.0;
 	unsigned i;
 
@@ -1643,8 +1652,9 @@ quad8_vse(double r, double z, double a, double A = 0.0,
 	static constexpr const double w[9] =
 		{3956, 23552, -3712, 41984, -18160, 41984, -3712, 23552, 3956};
 	static constexpr const double dw = 14175;
-	static unsigned level = 0;
-	static double tol = 1e-6;
+	// These belong to the calculation which is going on in this thread.
+	static thread_local unsigned level = 0;
+	static thread_local double tol = 1e-6;
 	double h, t, t1, Q1 = 0.0, Q2 = 0.0;
 	unsigned i;
 
