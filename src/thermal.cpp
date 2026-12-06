@@ -29,6 +29,7 @@
 *************************************************************************/
 
 #include <memory>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include "autodelete.h"
@@ -87,14 +88,17 @@ FEMthermal::FEMthermal(unsigned nl, const double * lh, const double * ld,
 		throw std::logic_error("Cannot have less elements than bands!");
 	if ((n-1)%w > 0)
 		throw std::logic_error("Number of elements must be a multiple of the number of bands!");
+	// The time step is divided by, so anything else gives NaNs.
+	if (!(dt > 0.0) || !std::isfinite(dt))
+		throw std::invalid_argument("Time step must be positive!");
 	autodelete<double> lb(new double[nl]);	// Layer bottom
-	nd = new double[n];
-	nt = new double[n];
-	ng = new double[n];
-	KK = new double[B_SIZE(n,w)];
-	FF = new double[B_SIZE(n,w)];
-	Kt = new double[n];
-	Kb = new double[n];
+	nd = autodelete<double>(new double[n]);
+	nt = autodelete<double>(new double[n]);
+	ng = autodelete<double>(new double[n]);
+	KK = autodelete<double>(new double[B_SIZE(n,w)]);
+	FF = autodelete<double>(new double[B_SIZE(n,w)]);
+	Kt = autodelete<double>(new double[n]);
+	Kb = autodelete<double>(new double[n]);
 	memcpy(nd,_nd,n*sizeof(double));
 	memcpy(nt,_nt,n*sizeof(double));
 	for (i = 0; i < nl; i++) {

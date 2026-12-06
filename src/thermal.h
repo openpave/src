@@ -46,6 +46,8 @@
 #ifndef __THERMAL_H
 #define __THERMAL_H
 
+#include "autodelete.h"
+
 namespace OP {
 
 class FEMthermal
@@ -59,15 +61,7 @@ public:
 	FEMthermal(FEMthermal&& ) = delete;
 	FEMthermal & operator = (const FEMthermal& ) = delete;
 	FEMthermal & operator = (FEMthermal&& ) = delete;
-	~FEMthermal() {
-		delete [] nd;
-		delete [] nt;
-		delete [] ng;
-		delete [] KK;
-		delete [] FF;
-		delete [] Kt;
-		delete [] Kb;
-	}
+	~FEMthermal() = default;
 	// Perform the FEM analysis for a single timestep, based in the top and
 	// bottom temperature at the desired time.  This function can be called
 	// repeatedly to obtain temperatures at sucessive time steps.
@@ -79,13 +73,14 @@ private:
 	const unsigned n;  			// Number of nodes
 	const unsigned w;			// Number of bands (element size)
 	const double dt;			// Time delta
-	double * nd;				// Nodal depths
-	double * nt;				// Nodal temperatures
-	double * ng;				// Nodal temp. gradient
-	double * KK;				// Nodal diffusivity matrix
-	double * FF;				// Finite diff matrix
-	double * Kt;				// Saved first col.
-	double * Kb;				// Saved last col.
+	// These free themselves, including when the constructor fails.
+	autodelete<double> nd;		// Nodal depths
+	autodelete<double> nt;		// Nodal temperatures
+	autodelete<double> ng;		// Nodal temp. gradient
+	autodelete<double> KK;		// Nodal diffusivity matrix
+	autodelete<double> FF;		// Finite diff matrix
+	autodelete<double> Kt;		// Saved first col.
+	autodelete<double> Kb;		// Saved last col.
 };
 
 } // namespace OP
