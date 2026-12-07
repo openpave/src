@@ -35,6 +35,13 @@ The workbook needs Excel on Windows, with the library in the same folder:
 be a folder on the computer (not one that Excel opens through a web
 address, as it does for some cloud storage), and macros have to be enabled.
 
+Excel will not run the macros in a workbook which came from the internet
+until it has been unblocked. After taking the files out of the zip file,
+right click on `openpave.xlsm`, choose Properties, and tick Unblock; then
+open it and choose Enable Content. This is needed whether or not the
+workbook has been signed, unless the signature is from a publisher which
+your computer already trusts.
+
 It does not work in Excel on a Mac any more, because Excel there will no
 longer load a library like this one. The Visual Basic still has the
 declarations for it.

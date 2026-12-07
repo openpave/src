@@ -69,6 +69,22 @@ from another build system (node-gyp, for example), list the files in
 force `include/config.h` into every file (`-include config.h`, or
 `-FIconfig.h` for Visual C++).
 
+Releases
+--------
+
+Every change is built and tested on Windows, Linux and macOS by the GitHub
+workflow in `.github/workflows/build.yml`. To make a release:
+
+1. Set the version in `meson.build`. If the workbook is to be signed, sign
+   `excel/openpave.xlsm` and check it in (the workflow warns if it is not).
+2. Push a tag which matches the version, such as `v1.0.0`.
+3. The workflow builds everything and makes a draft release with the
+   libraries for each platform, the Python wheels, the MATLAB MEX file, the
+   WebAssembly module and the Excel workbook attached.
+4. Check the draft on GitHub, write its notes, and publish it.
+
+`CITATION.cff` has the details that are used to cite the software.
+
 OpenPave.org code is distributed under the Academic Development and
 Distribution License, which is similar to the Mozilla Public License (which
 is used by the Firefox webbrowser), with an added clause requiring that code

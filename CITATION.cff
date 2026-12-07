@@ -1,0 +1,24 @@
+# How to cite this software.  GitHub shows this on the repository page,
+# and Zenodo uses it to describe each release that it archives.  The
+# version and date are left out so that they come from the release.
+cff-version: 1.2.0
+message: If you use this software, please cite it using these details.
+type: software
+title: OpenPave
+abstract: >-
+  Open source pavement engineering calculations: layered elastic analysis,
+  backcalculation of layer moduli from deflections, and heat transfer
+  through pavement layers, as a C++ library with interfaces for C, Python,
+  MATLAB, Excel, C#, Java, Node.js and WebAssembly.
+authors:
+  - family-names: Lea
+    given-names: Jeremy
+    orcid: https://orcid.org/0000-0003-3445-8661
+    affiliation: University of California, Davis
+url: https://www.openpave.org
+repository-code: https://github.com/openpave/src
+keywords:
+  - pavement engineering
+  - layered elastic analysis
+  - backcalculation
+  - heat transfer

@@ -34,6 +34,8 @@ limited-api = true
 
 [tool.meson-python.args]
 setup = [
+	# On Windows, use Visual C++ even if another compiler is on the PATH.
+	'--vsenv',
 	'-Dpython=enabled',
 	'-Dlibop=disabled',
 	'-Dfem3d=disabled',
@@ -44,3 +46,13 @@ setup = [
 ]
 # Leave out the import library that is made on Windows.
 install = ['--tags=runtime,python-runtime']
+
+# For the wheels which the GitHub workflow builds.  One wheel for each
+# kind of machine is enough, since they use the limited API.
+[tool.cibuildwheel]
+build = 'cp39-*'
+archs = 'auto64'
+skip = '*-musllinux_*'
+# The usual image has a compiler which is too old for C++20.
+manylinux-x86_64-image = 'manylinux_2_28'
+test-command = 'python {project}/python/test.py'

@@ -1,0 +1,226 @@
+# Build and test everything on Windows, Linux and macOS, and for a tag
+# like v1.0.0 put what was built into a draft release.
+#
+# The draft is not public: look it over on GitHub, then publish it.
+
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The libraries, the tests, and the Node.js, Python, C# and Java parts.
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            arch: amd64
+            bindings: true
+            options: >-
+              -Db_vscrt=mt -Dnode=enabled -Dpython=enabled
+              -Dcsharp=enabled -Djava=enabled
+          # Only libop, which 32 bit Excel needs: the other parts would
+          # need a 32 bit Node.js, Python and Java to build and test with.
+          - name: windows-x86
+            os: windows-latest
+            arch: x86
+            bindings: false
+            options: >-
+              -Db_vscrt=mt -Dnode=disabled -Dpython=disabled
+              -Dcsharp=disabled -Djava=disabled
+          - name: linux-x64
+            os: ubuntu-24.04
+            bindings: true
+            options: -Dnode=enabled -Dpython=enabled -Djava=enabled
+          - name: macos-arm64
+            os: macos-latest
+            bindings: true
+            options: -Dnode=enabled -Dpython=enabled -Djava=enabled
+    steps:
+      - uses: actions/checkout@v4
+      # Put Visual C++ for the right machine on the PATH.
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.arch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        if: matrix.bindings
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        if: matrix.bindings
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Meson
+        run: python -m pip install meson ninja
+      - name: Install the Node.js headers
+        if: matrix.bindings
+        working-directory: node
+        run: npm ci
+      - name: Configure
+        run: meson setup build --buildtype=release ${{ matrix.options }}
+      - name: Build
+        run: meson compile -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs
+      - name: Package
+        run: python .github/scripts/package.py binaries ${{ matrix.name }} build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.name }}
+          path: dist/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.name }}
+          path: build/meson-logs/
+
+  # Python wheels, which work with Python 3.9 and everything after it.
+  # The settings are in pyproject.toml.
+  wheels:
+    name: wheel-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pypa/cibuildwheel@v2.23.3
+        with:
+          output-dir: dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # The WebAssembly module.
+  wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Install Meson
+        run: python -m pip install meson ninja
+      - name: Configure
+        run: >-
+          meson setup op-wasm --cross-file wasm/emscripten.ini
+          --buildtype=release
+      - name: Build
+        run: meson compile -C op-wasm
+      - name: Package
+        run: python .github/scripts/package.py wasm wasm op-wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # The MATLAB MEX file.  MathWorks lets public repositories use MATLAB
+  # here without a licence.
+  matlab:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: matlab-actions/setup-matlab@v2
+      - uses: matlab-actions/run-command@v2
+        with:
+          command: cd matlab; build; test_openpave
+      - name: Package
+        run: python .github/scripts/package.py matlab matlab-windows-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matlab
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # The Excel workbook, with the 64 and 32 bit libraries beside it.
+  excel:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binaries-windows-*
+          path: binaries
+          merge-multiple: true
+      # The workbook can only be signed by hand, before it is checked in.
+      # This says whether there is a signature (not whether it is still
+      # good), so that it is not forgotten by mistake.
+      - name: See whether the workbook is signed
+        run: |
+          if python3 -m zipfile -l excel/openpave.xlsm | grep -q vbaProjectSignature; then
+            echo "The workbook has a signature."
+          else
+            echo "::warning::excel/openpave.xlsm is not signed"
+          fi
+      - name: Package
+        run: |
+          version=$(sed -n "s/^[[:space:]]*version: '\(.*\)',$/\1/p" meson.build | head -1)
+          python3 -m zipfile -e binaries/openpave-$version-windows-x64.zip win64
+          python3 -m zipfile -e binaries/openpave-$version-windows-x86.zip win32
+          mkdir dist
+          python3 excel/package.py --win64 win64/libop/libop.dll \
+            --win32 win32/libop/libop.dll -o dist/openpave-$version-excel.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: excel
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # For a tag, put everything into a draft release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, wheels, wasm, matlab, excel]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag is the version in meson.build
+        run: |
+          version=$(sed -n "s/^[[:space:]]*version: '\(.*\)',$/\1/p" meson.build | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but meson.build has version $version"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag \
+            --title "OpenPave $GITHUB_REF_NAME" --generate-notes
