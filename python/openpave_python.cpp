@@ -17,8 +17,10 @@
 
 	Purpose:
 		This is a thin wrapper around the functions in libop.h, as the
-		Python module "openpave".  Each function has the same name and
-		the same arguments in the same order, except that:
+		Python extension module "_openpave".  The module that people
+		import is openpave.py, which passes these functions on and adds
+		some classes.  Each function has the same name and the same
+		arguments in the same order, except that:
 		  - array lengths are taken from the arrays, so the count
 		    arguments (nl, na, np, nd, nn, nt) are left out;
 		  - arrays can be any sequence of numbers (lists, tuples,
@@ -673,7 +675,7 @@ PyMethodDef methods[] = {
 
 PyModuleDef module = {
 	PyModuleDef_HEAD_INIT,
-	"openpave",
+	"_openpave",
 	"OpenPave.org pavement engineering calculations (the libop C API).",
 	-1,
 	methods,
@@ -686,7 +688,7 @@ PyModuleDef module = {
 } // namespace
 
 PyMODINIT_FUNC
-PyInit_openpave()
+PyInit__openpave()
 {
 	PyObject * m = PyImport_ImportModule("array");
 	if (m == nullptr)

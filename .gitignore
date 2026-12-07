@@ -190,3 +190,7 @@ wasm/openpave.wasm
 *.mexa64
 *.mexmaci64
 *.mexmaca64
+
+# Python bytecode, from running python/test.py
+__pycache__/
+*.pyc
