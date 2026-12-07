@@ -19,7 +19,7 @@ const f = [1, 1, 1];
 const pz = [0, 100, 300];
 
 // All in one call.
-const res = OP.OP_LE_Calc(0, h, E, v, f, [0], [0], [40], [0.7], [0],
+const res = OP.OP_LE_Calc(0, h, E, v, f, [0], [0], [40e3], [0.7], [0],
 	[0, 0, 0], [0, 0, 0], pz, [0, 0, 0]);
 assert.ok(res instanceof Float64Array);
 assert.strictEqual(res.length, 3 * 27);
@@ -35,7 +35,7 @@ assert.ok(res[2 * 27 + 14] < res[14]);
 
 // Typed arrays work as arguments too.
 const res2 = OP.OP_LE_Calc(0, Float64Array.from(h), E, v, f, [0], [0],
-	[40], [0.7], [0], [0, 0, 0], [0, 0, 0], Float32Array.from(pz),
+	[40e3], [0.7], [0], [0, 0, 0], [0, 0, 0], Float32Array.from(pz),
 	Uint32Array.from([0, 0, 0]));
 assert.deepStrictEqual(res2, res);
 
@@ -44,7 +44,7 @@ const t = OP.OP_LE_Create();
 assert.ok(t > 0);
 for (let i = 0; i < h.length; i++)
 	OP.OP_LE_AddLayer(t, h[i], E[i], v[i], f[i]);
-OP.OP_LE_AddLoad(t, 0, 0, 40, 0.7, 0);
+OP.OP_LE_AddLoad(t, 0, 0, 40e3, 0.7, 0);
 for (const z of pz)
 	OP.OP_LE_AddPoint(t, 0, 0, z, 0);
 assert.strictEqual(OP.OP_LE_NumResults(t), 0);
@@ -70,14 +70,14 @@ OP.OP_LE_Reset(t);
 const tg = OP.OP_LE_Create();
 for (let i = 0; i < h.length; i++)
 	OP.OP_LE_AddLayer(tg, h[i], E[i], v[i], f[i]);
-OP.OP_LE_AddGroupLoad(tg, 0, 0, 0, 40, 0.7, 0);
-OP.OP_LE_AddGroupLoad(tg, 1, 0, 0, 80, 0.7, 0);
+OP.OP_LE_AddGroupLoad(tg, 0, 0, 0, 40e3, 0.7, 0);
+OP.OP_LE_AddGroupLoad(tg, 1, 0, 0, 80e3, 0.7, 0);
 OP.OP_LE_AddPoint(tg, 0, 0, 0, 0);
 OP.OP_LE_Calculate(tg, 0);
 assert.strictEqual(OP.OP_LE_NumGroups(tg), 2);
 const g0 = OP.OP_LE_GroupResults(tg, 0), g1 = OP.OP_LE_GroupResults(tg, 1);
 assert.strictEqual(g0.length, 27);
-const single = OP.OP_LE_Calc(0, h, E, v, f, [0], [0], [40], [0.7], [0],
+const single = OP.OP_LE_Calc(0, h, E, v, f, [0], [0], [40e3], [0.7], [0],
 	[0], [0], [0], [0]);
 close(g0[14], single[14], 1e-9, 'group 0 deflection');
 assert.ok(g1[14] > g0[14], 'bigger load deflects more');
@@ -92,9 +92,9 @@ assert.throws(() => OP.OP_LE_Result(12345, 0), /Invalid token/);
 
 // Bad arguments are caught before they get to the library.
 assert.throws(() => OP.OP_LE_AddLayer('x', 100, 3000, 0.35, 1), TypeError);
-assert.throws(() => OP.OP_LE_Calc(0, h, [3000], v, f, [0], [0], [40],
+assert.throws(() => OP.OP_LE_Calc(0, h, [3000], v, f, [0], [0], [40e3],
 	[0.7], [0], [0], [0], [0], [0]), RangeError);
-assert.throws(() => OP.OP_LE_Calc(0, h, E, v, f, [0], [0], [40], [0.7],
+assert.throws(() => OP.OP_LE_Calc(0, h, E, v, f, [0], [0], [40e3], [0.7],
 	[0], [0], [0], [0], [-1]), RangeError);
 
 // Backcalculation: make deflections from known moduli, then recover them.
