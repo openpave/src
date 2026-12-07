@@ -52,6 +52,7 @@
 #define __TASK_H
 
 #include <algorithm>
+#include <functional>
 #include <future>
 #include <queue>
 #include <thread>

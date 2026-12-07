@@ -59,10 +59,16 @@ public:
 		std::swap(ptr,a.ptr);
 		return *this;
 	}
-	T & operator [] (std::size_t i) noexcept {
+	// These take any type of index, so that they are always a better
+	// match than converting to a pointer and indexing that.  With one
+	// type of index the two are ambiguous for some of the others (an
+	// int, where a pointer is 32 bits).
+	template<typename I>
+	T & operator [] (I i) noexcept {
 		return ptr[i];
 	}
-	const T & operator [] (std::size_t i) const noexcept {
+	template<typename I>
+	const T & operator [] (I i) const noexcept {
 		return ptr[i];
 	}
 	T & operator * () noexcept {
