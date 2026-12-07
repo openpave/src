@@ -77,7 +77,7 @@ workflow in `.github/workflows/build.yml`. To make a release:
 
 1. Set the version in `meson.build`. If the workbook is to be signed, sign
    `excel/openpave.xlsm` and check it in (the workflow warns if it is not).
-2. Push a tag which matches the version, such as `v1.0.0`.
+2. Push a tag which matches the version, such as `v1.4`.
 3. The workflow builds everything and makes a draft release with the
    libraries for each platform, the Python wheels, the MATLAB MEX file, the
    WebAssembly module and the Excel workbook attached.
