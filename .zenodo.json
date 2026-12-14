@@ -1,0 +1,20 @@
+{
+	"upload_type": "software",
+	"title": "OpenPave",
+	"description": "<p>Open source pavement engineering calculations: layered elastic analysis, backcalculation of layer moduli from deflections, and heat transfer through pavement layers, as a C++ library with interfaces for C, Python, MATLAB, Excel, C#, Java, Node.js and WebAssembly.</p>",
+	"creators": [
+		{
+			"name": "Lea, Jeremy",
+			"affiliation": "University of California, Davis",
+			"orcid": "0000-0003-3445-8661"
+		}
+	],
+	"license": "other-open",
+	"notes": "Distributed under the Academic Development and Distribution License (ADDL) Version 1.0; see the LICENSE file.",
+	"keywords": [
+		"pavement engineering",
+		"layered elastic analysis",
+		"backcalculation",
+		"heat transfer"
+	]
+}

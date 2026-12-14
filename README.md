@@ -83,6 +83,9 @@ workflow in `.github/workflows/build.yml`. To make a release:
    WebAssembly module and the Excel workbook attached.
 4. Check the draft on GitHub, write its notes, and publish it.
 
+Each published release is archived by Zenodo, which gives it a DOI of its
+own. The DOI for all versions, which always leads to the latest one, is
+[10.5281/zenodo.24954918](https://doi.org/10.5281/zenodo.24954918).
 `CITATION.cff` has the details that are used to cite the software.
 
 OpenPave.org code is distributed under the Academic Development and

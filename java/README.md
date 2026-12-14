@@ -32,32 +32,44 @@ Using it
 
     import org.openpave.*;
 
-    try (LESystem s = new LESystem()) {
-        // Three layers (the last is semi-infinite): thickness, modulus
-        // and Poisson's ratio.
-        s.addLayer(100, 3000, 0.35);
-        s.addLayer(200, 300, 0.35);
-        s.addLayer(0, 100, 0.35);
-        // A 40 kN load at 0.7 MPa, and a point under its centre.
-        s.addLoad(new Point2D(0, 0), 40e3, 0.7);
-        Point3D p = new Point3D(0, 0, 100);
-        s.addPoint(p);
-        if (!s.calculate())
-            throw new RuntimeException(OpenPave.message());
-        PaveData d = s.getResult(p);
-        System.out.printf("szz = %g MPa, dz = %g mm%n",
-            d.getStress(Direction.ZZ), d.getDeflection(Direction.ZZ));
-        // Change a layer and calculate again.
-        s.getLayers().get(0).setModulus(5000);
-        s.calculate();
-        for (PaveData r : s.getResults())
-            System.out.printf("ezz = %g%n", r.getStrain(Direction.ZZ));
+    public class Example {
+        public static void main(String[] args) {
+            try (LESystem s = new LESystem()) {
+                // Three layers (the last is semi-infinite): thickness,
+                // modulus and Poisson's ratio.
+                s.addLayer(100, 3000, 0.35);
+                s.addLayer(200, 300, 0.35);
+                s.addLayer(0, 100, 0.35);
+                // A 40 kN load at 0.7 MPa, and a point under its centre.
+                s.addLoad(new Point2D(0, 0), 40e3, 0.7);
+                Point3D p = new Point3D(0, 0, 100);
+                s.addPoint(p);
+                if (!s.calculate())
+                    throw new RuntimeException(OpenPave.message());
+                PaveData d = s.getResult(p);
+                System.out.printf("szz = %g MPa, dz = %g mm%n",
+                    d.getStress(Direction.ZZ), d.getDeflection(Direction.ZZ));
+                // Change a layer and calculate again.
+                s.getLayers().get(0).setModulus(5000);
+                s.calculate();
+                for (PaveData r : s.getResults())
+                    System.out.printf("ezz = %g%n", r.getStrain(Direction.ZZ));
+            }
+        }
     }
 
-Run it with the jar on the class path and the shared library on the
-library path:
+Save that as `Example.java`, beside `openpave.jar` and the shared library.
+Compile it, and run it with the jar on the class path and the shared
+library on the library path:
 
+    javac -cp openpave.jar Example.java
     java -cp openpave.jar:. -Djava.library.path=. Example
+
+On Windows the class path is separated with a semicolon, which has to be
+quoted:
+
+    javac -cp openpave.jar Example.java
+    java -cp "openpave.jar;." "-Djava.library.path=." Example
 
 The units only have to be consistent: with lengths in mm and moduli and
 pressures in MPa, loads are in N. A load is a circle, given by any two of

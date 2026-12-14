@@ -1,6 +1,7 @@
-# How to cite this software.  GitHub shows this on the repository page,
-# and Zenodo uses it to describe each release that it archives.  The
-# version and date are left out so that they come from the release.
+# How to cite this software.  GitHub shows this on the repository page.
+# Zenodo describes each release from .zenodo.json instead, since that can
+# name a licence which has no SPDX identifier, so keep the two the same.
+# The version and date are left out so that they come from the release.
 cff-version: 1.2.0
 message: If you use this software, please cite it using these details.
 type: software
@@ -15,6 +16,8 @@ authors:
     given-names: Jeremy
     orcid: https://orcid.org/0000-0003-3445-8661
     affiliation: University of California, Davis
+# This is the DOI for all versions, which always leads to the latest one.
+doi: 10.5281/zenodo.24954918
 url: https://www.openpave.org
 repository-code: https://github.com/openpave/src
 keywords:
