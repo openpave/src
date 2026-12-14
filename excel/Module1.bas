@@ -36,6 +36,7 @@ Attribute VB_Name = "Module1"
 ' History:
 '    2007/08/08 - Created by Jeremy Lea <reg@openpave.org>
 '    2026/12/05 - Added the back-calculation sheets.
+'    2026/12/13 - Added the DCP sheet.
 '
 Option Explicit
 Public Updating As Boolean, Calculating As Boolean
@@ -100,6 +101,77 @@ Public Cursor As String
         ByVal np As Long, ByVal nd As Long, Px As Double, Py As Double, Dz As Double) As Long
 #End If
 #End If
+#If VBA7 Then
+#If Mac Then
+    Private Declare PtrSafe Function OP_DCP_Calc Lib "libop.dylib" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Res As Double, Def As Double, Redef As Double) As Long
+    Private Declare PtrSafe Function OP_DCP_Design Lib "libop.dylib" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal DesignTraffic As Double, _
+        Res As Double, Lay As Double) As Long
+    Private Declare PtrSafe Function OP_DCP_HTML Lib "libop.dylib" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Area As Byte, Road As Byte, ByVal Distance As Double, Position As Byte, TestDate As Byte, _
+        ByVal Category As Long, ByVal BaseType As Long, ByVal Moisture As Long, _
+        ByVal nm As Long, md As Double, mDN As Double, ByVal DesignTraffic As Double, _
+        Buf As Byte, ByVal BufLen As Long) As Long
+#ElseIf Win64 Then
+    Private Declare PtrSafe Function OP_DCP_Calc Lib "libop64.dll" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Res As Double, Def As Double, Redef As Double) As Long
+    Private Declare PtrSafe Function OP_DCP_Design Lib "libop64.dll" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal DesignTraffic As Double, _
+        Res As Double, Lay As Double) As Long
+    Private Declare PtrSafe Function OP_DCP_HTML Lib "libop64.dll" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Area As Byte, Road As Byte, ByVal Distance As Double, Position As Byte, TestDate As Byte, _
+        ByVal Category As Long, ByVal BaseType As Long, ByVal Moisture As Long, _
+        ByVal nm As Long, md As Double, mDN As Double, ByVal DesignTraffic As Double, _
+        Buf As Byte, ByVal BufLen As Long) As Long
+#ElseIf Win32 Then
+    Private Declare PtrSafe Function OP_DCP_Calc Lib "libop.dll" Alias "_OP_DCP_Calc@32" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Res As Double, Def As Double, Redef As Double) As Long
+    Private Declare PtrSafe Function OP_DCP_Design Lib "libop.dll" Alias "_OP_DCP_Design@28" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal DesignTraffic As Double, _
+        Res As Double, Lay As Double) As Long
+    Private Declare PtrSafe Function OP_DCP_HTML Lib "libop.dll" Alias "_OP_DCP_HTML@84" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Area As Byte, Road As Byte, ByVal Distance As Double, Position As Byte, TestDate As Byte, _
+        ByVal Category As Long, ByVal BaseType As Long, ByVal Moisture As Long, _
+        ByVal nm As Long, md As Double, mDN As Double, ByVal DesignTraffic As Double, _
+        Buf As Byte, ByVal BufLen As Long) As Long
+#End If
+#Else
+#If Mac Then
+#ElseIf Win32 Or Win64 Then
+    Private Declare Function OP_DCP_Calc Lib "libop.dll" Alias "_OP_DCP_Calc@32" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Res As Double, Def As Double, Redef As Double) As Long
+    Private Declare Function OP_DCP_Design Lib "libop.dll" Alias "_OP_DCP_Design@28" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal DesignTraffic As Double, _
+        Res As Double, Lay As Double) As Long
+    Private Declare Function OP_DCP_HTML Lib "libop.dll" Alias "_OP_DCP_HTML@84" (ByVal np As Long, _
+        Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+        Area As Byte, Road As Byte, ByVal Distance As Double, Position As Byte, TestDate As Byte, _
+        ByVal Category As Long, ByVal BaseType As Long, ByVal Moisture As Long, _
+        ByVal nm As Long, md As Double, mDN As Double, ByVal DesignTraffic As Double, _
+        Buf As Byte, ByVal BufLen As Long) As Long
+#End If
+#End If
+' The rows of the table of tests on the DCP sheet: the first of the results,
+' of the DN of the user defined layers and of the redefined layers, then
+' the distance (the first thing which is entered), the blows for each
+' reading, and the reading before any blows.
+Private Const DCP_OUT As Long = 2
+Private Const DCP_DEF As Long = 6
+Private Const DCP_REDEF As Long = 12
+Private Const DCP_IN As Long = 24
+Private Const DCP_BLOWS As Long = 27
+Private Const DCP_ZERO As Long = 28
+' The deepest that a test is analysed (mm), and the most layers.
+Private Const DCP_DEPTH As Double = 800
+Private Const DCP_LAYERS As Long = 6
 Private Sub FindLibrary()
 '
 ' The library is loaded from the folder holding the workbook.
@@ -947,7 +1019,642 @@ Unexpected:
     Trouble Err.Description
     Resume Abort
 End Sub
+Public Sub OPDCP()
+'
+' Analyse every dynamic cone penetrometer test on the active sheet.
+'
+    Dim cat As Long, base As Long, moist As Long, traffic As Double
+    Dim nm As Long, md() As Double, mDN() As Double
+    Dim nl As Long, Layers() As Double
+    Dim np As Long, Blows() As Double, Depth() As Double
+    Dim Res(1 To 3) As Double, Def() As Double, Redef() As Double
+    Dim Chk(1 To 2) As Double, Lay(1 To 4, 1 To 5) As Double
+    Dim r As Range, c As Long, i As Long, rv As Long, calc As Long
 
+    calc = Application.Calculation
+    On Error GoTo Failed
+    FindLibrary
+    On Error GoTo Unexpected
 
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    Calculating = True
+
+    ' What describes the site and the expected pavement are only used by
+    ' the report, apart from the design traffic, but are checked here so
+    ' that they are marked as soon as they are entered.
+    TestSite cat, base, moist, traffic
+    nm = TestExpected(md, mDN)
+    nl = TestDefined(Layers)
+    ConsolidateTests
+    Set r = Range("Tests")
+    Range(r.Cells(DCP_OUT, 2), r.Cells(DCP_IN - 1, r.Columns.Count)).ClearContents
+    For i = 1 To DCP_LAYERS
+        If i <= nl Then
+            r.Cells(DCP_DEF + i - 1, 1) = "DN to " & Layers(i) & " mm"
+        Else
+            r.Cells(DCP_DEF + i - 1, 1) = Null
+        End If
+    Next i
+    ' The last column is always blank.
+    For c = 2 To r.Columns.Count - 1
+        np = ReadTest(r, c, Blows, Depth)
+        If np > 0 And nl > 0 Then
+            ReDim Def(1 To 6, 1 To nl) As Double
+            ReDim Redef(1 To 6, 1 To nl) As Double
+            On Error GoTo Failed
+            rv = OP_DCP_Calc(np, Blows(1), Depth(1), nl, Layers(1), Res(1), Def(1, 1), Redef(1, 1))
+            On Error GoTo Unexpected
+            ' A negative return means that it failed, and the library will
+            ' have said why.  Otherwise it is the number of redefined layers.
+            If rv >= 0 Then
+                For i = 1 To 3
+                    r.Cells(DCP_OUT + i - 1, c) = Res(i)
+                Next i
+                For i = 1 To nl
+                    r.Cells(DCP_DEF + i - 1, c) = Def(3, i)
+                Next i
+                For i = 1 To rv
+                    r.Cells(DCP_REDEF + 2 * i - 2, c) = Redef(2, i)
+                    r.Cells(DCP_REDEF + 2 * i - 1, c) = Redef(3, i)
+                Next i
+                If traffic > 0 Then
+                    On Error GoTo Failed
+                    rv = OP_DCP_Design(np, Blows(1), Depth(1), traffic, Chk(1), Lay(1, 1))
+                    On Error GoTo Unexpected
+                    ' This time it is the number of checks which failed.
+                    If rv = 0 Then
+                        r.Cells(DCP_OUT + 3, c) = "OK"
+                    ElseIf rv > 0 Then
+                        r.Cells(DCP_OUT + 3, c) = "Too weak"
+                        r.Cells(DCP_OUT + 3, c).Style = "Error"
+                        r.Cells(DCP_OUT + 3, c).HorizontalAlignment = xlRight
+                    End If
+                End If
+            End If
+        End If
+    Next c
+
+Abort:
+    ' Always leave Excel as it was found.
+    On Error Resume Next
+    Application.Calculation = calc
+    Application.ScreenUpdating = True
+    Calculating = False
+    Exit Sub
+Failed:
+    NoLibrary Err.Description
+    Resume Abort
+Unexpected:
+    Trouble Err.Description
+    Resume Abort
+End Sub
+Public Sub OPDCPReport()
+'
+' Make the report on the test which holds the selected cell, and show it.
+'
+    Dim f As String
+
+    On Error GoTo Unexpected
+    f = DCPReportFile(ActiveCell.Column)
+    If f = "" Then
+        MsgBox "There is no report, because the test or what describes the site is not " & _
+            "valid." & vbCrLf & vbCrLf & "The report is for the test which holds the " & _
+            "selected cell, and it needs the category, the base and the moisture.", _
+            vbExclamation, "OpenPave"
+    Else
+#If Mac Then
+        ActiveWorkbook.FollowHyperlink f
+#Else
+        CreateObject("Shell.Application").ShellExecute f
+#End If
+    End If
+    Exit Sub
+Unexpected:
+    Trouble Err.Description
+End Sub
+Public Function DCPReportFile(ByVal col As Long) As String
+'
+' Write the report on the test in a column of the active sheet as an HTML
+' page beside the workbook, and return the name of the file.  It is the
+' first test if that column has none, and nothing is written (and the name
+' is empty) if the test or what describes the site is not valid.
+'
+    Dim cat As Long, base As Long, moist As Long, traffic As Double
+    Dim nm As Long, md() As Double, mDN() As Double
+    Dim nl As Long, Layers() As Double
+    Dim np As Long, Blows() As Double, Depth() As Double
+    Dim Area() As Byte, Road() As Byte, Pos() As Byte, Tested() As Byte, Buf() As Byte
+    Dim r As Range, s As Range, c As Long, n As Long, h As Integer, calc As Long
+    Dim bad As Boolean, dist As Double, v As Variant, f As String
+
+    DCPReportFile = ""
+    calc = Application.Calculation
+    On Error GoTo Failed
+    FindLibrary
+    On Error GoTo Unexpected
+
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    Calculating = True
+
+    bad = TestSite(cat, base, moist, traffic)
+    nm = TestExpected(md, mDN)
+    nl = TestDefined(Layers)
+    ' These can be left out until there is a report.
+    Set s = Range("Site")
+    If cat < 0 Then s.Cells(3, 1).Style = "Error"
+    If base < 0 Then s.Cells(4, 1).Style = "Error"
+    If moist < 0 Then s.Cells(5, 1).Style = "Error"
+    If cat < 0 Or base < 0 Or moist < 0 Or nm < 0 Or nl = 0 Then bad = True
+    Set r = Range("Tests")
+    c = col - r.Column + 1
+    If c < 2 Or c >= r.Columns.Count Then c = 2
+    If IsBlank(Range(r.Cells(DCP_IN, c), r.Cells(r.Rows.Count, c))) Then c = 2
+    np = ReadTest(r, c, Blows, Depth)
+    If bad Or np = 0 Then GoTo Abort
+
+    Area = UTF8(CellText(s.Cells(1, 1)))
+    Road = UTF8(CellText(s.Cells(2, 1)))
+    Pos = UTF8(CellText(r.Cells(DCP_IN + 1, c)))
+    v = r.Cells(DCP_IN + 2, c).Value
+    If VarType(v) = vbDate Then
+        Tested = UTF8(Format$(v, "yyyy-mm-dd"))
+    Else
+        Tested = UTF8(CellText(r.Cells(DCP_IN + 2, c)))
+    End If
+    dist = 0
+    IsNumber r.Cells(DCP_IN, c), dist
+
+    ' Ask how long the page is, and then for the page.
+    ReDim Buf(0 To 0) As Byte
+    On Error GoTo Failed
+    n = OP_DCP_HTML(np, Blows(1), Depth(1), nl, Layers(1), Area(0), Road(0), dist, _
+        Pos(0), Tested(0), cat, base, moist, nm, md(1), mDN(1), traffic, Buf(0), 0)
+    On Error GoTo Unexpected
+    If n <= 0 Then GoTo Abort
+    ReDim Buf(0 To n) As Byte
+    On Error GoTo Failed
+    n = OP_DCP_HTML(np, Blows(1), Depth(1), nl, Layers(1), Area(0), Road(0), dist, _
+        Pos(0), Tested(0), cat, base, moist, nm, md(1), mDN(1), traffic, Buf(0), n + 1)
+    On Error GoTo Unexpected
+    If n <= 0 Or n > UBound(Buf) Then GoTo Abort
+    ReDim Preserve Buf(0 To n - 1) As Byte
+
+    f = ActiveWorkbook.Path & Application.PathSeparator & SafeName("dcp-" & _
+        CellText(s.Cells(2, 1)) & "-" & CellText(r.Cells(DCP_IN, c)) & "-" & _
+        CellText(r.Cells(DCP_IN + 1, c))) & ".html"
+    ' Writing to a file which is there does not shorten it.
+    On Error Resume Next
+    Kill f
+    On Error GoTo Unexpected
+    h = FreeFile
+    Open f For Binary Access Write As #h
+    Put #h, , Buf
+    Close #h
+    DCPReportFile = f
+
+Abort:
+    ' Always leave Excel as it was found.
+    On Error Resume Next
+    Application.Calculation = calc
+    Application.ScreenUpdating = True
+    Calculating = False
+    Exit Function
+Failed:
+    NoLibrary Err.Description
+    Resume Abort
+Unexpected:
+    Trouble Err.Description
+    Resume Abort
+End Function
+Private Function IsBlank(ByVal r As Range) As Boolean
+'
+'   Whether there is nothing in any of the cells.
+'
+    IsBlank = (Application.WorksheetFunction.CountA(r) = 0)
+End Function
+Private Function IsNumber(ByVal c As Range, x As Double) As Boolean
+'
+'   Whether a cell holds a number, which is put in x if it does.
+'
+    Dim v As Variant
+
+    v = c.Value
+    IsNumber = (VarType(v) = vbDouble)
+    If IsNumber Then x = v
+End Function
+Private Function CellText(ByVal c As Range) As String
+'
+'   What is in a cell, as text.
+'
+    Dim v As Variant
+
+    v = c.Value
+    If IsError(v) Or IsEmpty(v) Then
+        CellText = ""
+    Else
+        CellText = Trim$(CStr(v))
+    End If
+End Function
+Private Sub SetCell(ByVal c As Range, ByVal v As Variant)
+'
+'   Put a value in a cell, unless it is there already.
+'
+    Dim w As Variant
+
+    w = c.Value
+    If IsError(w) Or IsEmpty(w) Or VarType(w) <> VarType(v) Then
+        c.Value = v
+    ElseIf w <> v Then
+        c.Value = v
+    End If
+End Sub
+Private Function UTF8(ByVal s As String) As Byte()
+'
+'   Text as the library wants it: UTF-8, with a null at the end.
+'
+    Dim b() As Byte, i As Long, n As Long, c As Long, d As Long
+
+    ReDim b(0 To 3 * Len(s)) As Byte
+    n = 0
+    i = 1
+    Do While i <= Len(s)
+        c = AscW(Mid$(s, i, 1)) And &HFFFF&
+        ' Two surrogates are one character.
+        If c >= &HD800& And c < &HDC00& And i < Len(s) Then
+            d = AscW(Mid$(s, i + 1, 1)) And &HFFFF&
+            If d >= &HDC00& And d < &HE000& Then
+                c = &H10000 + (c - &HD800&) * &H400& + (d - &HDC00&)
+                i = i + 1
+            End If
+        End If
+        If c < &H80& Then
+            b(n) = c
+            n = n + 1
+        ElseIf c < &H800& Then
+            b(n) = &HC0& Or (c \ &H40&)
+            b(n + 1) = &H80& Or (c And &H3F&)
+            n = n + 2
+        ElseIf c < &H10000 Then
+            b(n) = &HE0& Or (c \ &H1000&)
+            b(n + 1) = &H80& Or ((c \ &H40&) And &H3F&)
+            b(n + 2) = &H80& Or (c And &H3F&)
+            n = n + 3
+        Else
+            b(n) = &HF0& Or (c \ &H40000)
+            b(n + 1) = &H80& Or ((c \ &H1000&) And &H3F&)
+            b(n + 2) = &H80& Or ((c \ &H40&) And &H3F&)
+            b(n + 3) = &H80& Or (c And &H3F&)
+            n = n + 4
+        End If
+        i = i + 1
+    Loop
+    b(n) = 0
+    UTF8 = b
+End Function
+Private Function SafeName(ByVal s As String) As String
+'
+'   A name for a file, from some text which could have anything in it.
+'
+    Dim i As Long, ch As String, t As String
+
+    t = ""
+    For i = 1 To Len(s)
+        ch = Mid$(s, i, 1)
+        If ch Like "[A-Za-z0-9.]" Then
+            t = t & ch
+        ElseIf Right$(t, 1) <> "-" Then
+            t = t & "-"
+        End If
+    Next i
+    Do While Right$(t, 1) = "-" Or Right$(t, 1) = "."
+        t = Left$(t, Len(t) - 1)
+    Loop
+    SafeName = t
+End Function
+Private Function TestSite(cat As Long, base As Long, moist As Long, traffic As Double) As Boolean
+'
+'   Test what describes the site: the area, the road, the category (A, B
+'   or C), the base (granular or cemented), the moisture (wet, moist,
+'   optimum or dry) and the design traffic.  Only the first letter of the
+'   middle three is needed, and they are -1 if they are blank.  The traffic
+'   is zero if it is blank.  Return True if any of them is not valid.
+'
+    Dim r As Range, i As Long, k As Long, s As String
+    Dim choices As Variant
+
+    TestSite = False
+    cat = -1: base = -1: moist = -1: traffic = 0
+    Set r = Range("Site")
+    r.Style = "Input"
+    For i = 0 To 2
+        s = UCase$(Left$(CellText(r.Cells(i + 3, 1)), 1))
+        If s <> "" Then
+            choices = Split(Array("A,B,C", "Granular,Cemented", "Wet,Moist,Optimum,Dry")(i), ",")
+            For k = 0 To UBound(choices)
+                If Left$(choices(k), 1) = s Then Exit For
+            Next k
+            If k > UBound(choices) Then
+                r.Cells(i + 3, 1).Style = "Error": TestSite = True
+            Else
+                SetCell r.Cells(i + 3, 1), CStr(choices(k))
+                Select Case i
+                Case 0: cat = k
+                Case 1: base = k
+                Case 2: moist = k
+                End Select
+            End If
+        End If
+    Next i
+    If Not IsBlank(r.Cells(6, 1)) Then
+        ' The design catalogue stops at a million standard axles.
+        If Not IsNumber(r.Cells(6, 1), traffic) Then traffic = 0
+        If traffic <= 0 Or traffic > 1 Then
+            traffic = 0
+            r.Cells(6, 1).Style = "Error": TestSite = True
+        End If
+    End If
+End Function
+Private Function TestExpected(md() As Double, mDN() As Double) As Long
+'
+'   Test the expected pavement, which is the depth of the bottom of each
+'   layer and its DN, and put it in order.  Return the number of layers,
+'   which can be none, or -1 if it is not valid.
+'
+    Dim r As Range, i As Long, j As Long, n As Long, bad As Boolean
+    Dim d As Double, s As Double
+
+    Set r = Range("Expected")
+    Range(r.Cells(2, 1), r.Cells(r.Rows.Count, 2)).Style = "Input"
+    ReDim md(1 To r.Rows.Count) As Double
+    ReDim mDN(1 To r.Rows.Count) As Double
+    n = 0: bad = False
+    For i = 2 To r.Rows.Count
+        If Not IsBlank(r.Rows(i)) Then
+            If Not IsNumber(r.Cells(i, 1), d) Then d = 0
+            If Not IsNumber(r.Cells(i, 2), s) Then s = 0
+            For j = 1 To n
+                If md(j) = d Then d = 0
+            Next j
+            If d <= 0 Or d > DCP_DEPTH Then
+                r.Cells(i, 1).Style = "Error": bad = True
+            End If
+            If s <= 0 Then
+                r.Cells(i, 2).Style = "Error": bad = True
+            End If
+            ' Keep them in order of depth.
+            j = n
+            Do While j > 0
+                If md(j) < d Then Exit Do
+                md(j + 1) = md(j): mDN(j + 1) = mDN(j)
+                j = j - 1
+            Loop
+            md(j + 1) = d: mDN(j + 1) = s
+            n = n + 1
+        End If
+    Next i
+    If bad Then
+        TestExpected = -1: Exit Function
+    End If
+    For i = 2 To r.Rows.Count
+        If i - 1 <= n Then
+            SetCell r.Cells(i, 1), md(i - 1)
+            SetCell r.Cells(i, 2), mDN(i - 1)
+        ElseIf Not IsBlank(r.Rows(i)) Then
+            r.Rows(i).ClearContents
+        End If
+    Next i
+    TestExpected = n
+End Function
+Private Function TestDefined(Layers() As Double) As Long
+'
+'   Test the user defined layers, which are the depth of the bottom of
+'   each, and put them in order.  The last is always the full depth.
+'   Return the number of layers, or zero if they are not valid.
+'
+    Dim r As Range, i As Long, j As Long, n As Long, bad As Boolean
+    Dim d As Double
+
+    Set r = Range("Defined")
+    Range(r.Cells(2, 1), r.Cells(r.Rows.Count, 1)).Style = "Input"
+    ReDim Layers(1 To r.Rows.Count) As Double
+    n = 0: bad = False
+    For i = 2 To r.Rows.Count
+        If Not IsBlank(r.Cells(i, 1)) Then
+            If Not IsNumber(r.Cells(i, 1), d) Then d = 0
+            If d <= 0 Or d > DCP_DEPTH Then
+                r.Cells(i, 1).Style = "Error": bad = True
+            End If
+            ' Keep them in order, and only once each.
+            For j = 1 To n
+                If Layers(j) = d Then Exit For
+            Next j
+            If j > n Then
+                j = n
+                Do While j > 0
+                    If Layers(j) < d Then Exit Do
+                    Layers(j + 1) = Layers(j)
+                    j = j - 1
+                Loop
+                Layers(j + 1) = d
+                n = n + 1
+            End If
+        End If
+    Next i
+    If Not bad Then
+        If n = 0 Then
+            n = 1: Layers(1) = DCP_DEPTH
+        ElseIf Layers(n) < DCP_DEPTH Then
+            If n = r.Rows.Count - 1 Then
+                ' There is no room for the full depth.
+                r.Cells(r.Rows.Count, 1).Style = "Error": bad = True
+            Else
+                n = n + 1: Layers(n) = DCP_DEPTH
+            End If
+        End If
+    End If
+    If bad Then
+        TestDefined = 0: Exit Function
+    End If
+    For i = 2 To r.Rows.Count
+        If i - 1 <= n Then
+            SetCell r.Cells(i, 1), Layers(i - 1)
+        ElseIf Not IsBlank(r.Cells(i, 1)) Then
+            r.Cells(i, 1).ClearContents
+        End If
+    Next i
+    TestDefined = n
+End Function
+Private Sub ConsolidateTests()
+'
+'   Make the table of tests cover every test and every reading, with one
+'   blank column and one blank row to grow into, and lay it out.  There is
+'   a column for each test, and below the results in it are the distance,
+'   the position, the date, the blows for each reading and the readings.
+'
+    Dim r As Range, d As Range, f As Range, v() As Variant
+    Dim nr As Long, nc As Long, oldr As Long, oldc As Long, i As Long
+
+    Set r = Range("Tests")
+    oldr = r.Rows.Count: oldc = r.Columns.Count
+    ' Anything below or to the right of the first distance is a test, so
+    ' that readings can be pasted in.
+    Set d = Range(r.Cells(DCP_IN, 2), ActiveSheet.Cells(ActiveSheet.Rows.Count, ActiveSheet.Columns.Count))
+    nr = DCP_ZERO + 1: nc = 3
+    Set f = d.Find(What:="*", After:=d.Cells(1, 1), LookIn:=xlFormulas, _
+        SearchOrder:=xlByRows, SearchDirection:=xlPrevious)
+    If Not f Is Nothing Then
+        nr = f.Row - r.Row + 2
+        Set f = d.Find(What:="*", After:=d.Cells(1, 1), LookIn:=xlFormulas, _
+            SearchOrder:=xlByColumns, SearchDirection:=xlPrevious)
+        nc = f.Column - r.Column + 2
+    End If
+    If nr < DCP_ZERO + 1 Then nr = DCP_ZERO + 1
+    If nc < 3 Then nc = 3
+    If nr <> oldr Or nc <> oldc Then
+        ' Give back what is no longer needed, which will be blank apart
+        ' from the numbers and the results.
+        If oldr > nr Then ClearPage Range(r.Cells(nr + 1, 1), r.Cells(oldr, oldc))
+        If oldc > nc Then ClearPage Range(r.Cells(1, nc + 1), r.Cells(oldr, oldc))
+        SetTable "Tests", Range(r.Cells(1, 1), r.Cells(nr, nc))
+        Set r = Range("Tests")
+    End If
+
+    ' Number the tests and the readings.
+    ReDim v(1 To 1, 1 To nc - 1) As Variant
+    For i = 1 To nc - 2
+        v(1, i) = i
+    Next i
+    Range(r.Cells(1, 2), r.Cells(1, nc)).Value = v
+    ReDim v(1 To nr - DCP_ZERO + 1, 1 To 1) As Variant
+    For i = 0 To nr - DCP_ZERO
+        v(i + 1, 1) = i
+    Next i
+    Range(r.Cells(DCP_ZERO, 1), r.Cells(nr, 1)).Value = v
+
+    ' A style has a number format and an alignment as well.
+    r.Rows(1).Style = "Heading"
+    r.Columns(1).Style = "Heading"
+    With Range(r.Cells(DCP_OUT, 2), r.Cells(DCP_IN - 1, nc))
+        .Style = "Output"
+        .NumberFormat = "0.00"
+    End With
+    Range(r.Cells(DCP_OUT, 2), r.Cells(DCP_OUT + 1, nc)).NumberFormat = "0.0"
+    r.Cells(DCP_OUT + 2, 2).Resize(1, nc - 1).NumberFormat = "0"
+    r.Cells(DCP_OUT + 3, 2).Resize(1, nc - 1).HorizontalAlignment = xlRight
+    For i = 0 To DCP_LAYERS - 1
+        r.Cells(DCP_REDEF + 2 * i, 2).Resize(1, nc - 1).NumberFormat = "0"
+    Next i
+    Range(r.Cells(DCP_IN, 2), r.Cells(nr, nc)).Style = "Input"
+    r.Cells(DCP_IN + 1, 2).Resize(1, nc - 1).HorizontalAlignment = xlRight
+    With r.Cells(DCP_IN + 2, 2).Resize(1, nc - 1)
+        .NumberFormat = "yyyy-mm-dd"
+        .HorizontalAlignment = xlRight
+    End With
+
+    ' Thin lines inside and thick ones around the table and its parts.
+    With r.Borders
+        .LineStyle = xlContinuous
+        .Weight = xlThin
+        .ColorIndex = xlAutomatic
+    End With
+    BoxTable r
+    BoxTable r.Rows(1)
+    BoxTable r.Columns(1)
+    BoxTable Range(r.Cells(DCP_IN, 1), r.Cells(DCP_BLOWS, nc))
+End Sub
+Private Sub BoxTable(ByVal r As Range)
+'
+'   Draw a thick line around some cells.
+'
+    Dim edge As Variant
+
+    For Each edge In Array(xlEdgeLeft, xlEdgeTop, xlEdgeBottom, xlEdgeRight)
+        With r.Borders(edge)
+            .LineStyle = xlContinuous
+            .Weight = xlMedium
+            .ColorIndex = xlAutomatic
+        End With
+    Next edge
+End Sub
+Private Sub ClearPage(ByVal r As Range)
+'
+'   Make some cells part of the page around the tables again.
+'
+    r.ClearContents
+    r.Style = "Normal"
+    r.Borders.LineStyle = xlNone
+    r.Interior.Color = ActiveSheet.Cells(1, 1).Interior.Color
+End Sub
+Private Function ReadTest(ByVal r As Range, ByVal c As Long, Blows() As Double, Depth() As Double) As Long
+'
+'   Test the test in a column of the table, and read it into arrays for the
+'   DLL.  Return the number of readings, or zero if there is no test in
+'   the column or it is not valid.
+'
+'   The first reading is before any blows.  A negative number in place of
+'   a reading is the DN (mm/blow) of a layer which was drilled through,
+'   down to the reading after it, and the DLL is given that as a negative
+'   number of blows.
+'
+    Dim i As Long, n As Long, last As Long, bad As Boolean
+    Dim b As Double, x As Double, fake As Double
+
+    ReadTest = 0
+    last = 0
+    For i = r.Rows.Count To DCP_IN Step -1
+        If Not IsBlank(r.Cells(i, c)) Then
+            last = i: Exit For
+        End If
+    Next i
+    If last = 0 Then Exit Function
+    bad = False
+    If Not IsBlank(r.Cells(DCP_IN, c)) Then
+        If Not IsNumber(r.Cells(DCP_IN, c), x) Then
+            r.Cells(DCP_IN, c).Style = "Error": bad = True
+        End If
+    End If
+    If Not IsNumber(r.Cells(DCP_BLOWS, c), b) Then b = 0
+    If b <= 0 Then
+        r.Cells(DCP_BLOWS, c).Style = "Error": bad = True
+    End If
+    ' There must be at least a reading before and after some blows.
+    If last < DCP_ZERO + 1 Then last = DCP_ZERO + 1
+    ReDim Blows(1 To last - DCP_ZERO + 1) As Double
+    ReDim Depth(1 To last - DCP_ZERO + 1) As Double
+    n = 0: fake = 0
+    For i = DCP_ZERO To last
+        If Not IsNumber(r.Cells(i, c), x) Then
+            r.Cells(i, c).Style = "Error": bad = True
+        ElseIf x < 0 Then
+            ' This cannot be first or last, or follow another.
+            If n = 0 Or fake > 0 Or i = last Then
+                r.Cells(i, c).Style = "Error": bad = True
+            Else
+                fake = -x
+            End If
+        Else
+            ' The DCP cannot go up.
+            If n > 0 Then
+                If x < Depth(n) Then
+                    r.Cells(i, c).Style = "Error": bad = True
+                End If
+            End If
+            n = n + 1
+            Depth(n) = x
+            If fake > 0 Then Blows(n) = -fake Else Blows(n) = b
+            fake = 0
+        End If
+    Next i
+    If Not bad Then
+        ' The last DN is carried on down to the full depth, so the DCP
+        ' cannot just stop before then.
+        If Depth(n) - Depth(1) < DCP_DEPTH And Depth(n) <= Depth(n - 1) Then
+            r.Cells(last, c).Style = "Error": bad = True
+        End If
+    End If
+    If Not bad Then ReadTest = n
+End Function
 
 
