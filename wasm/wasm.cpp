@@ -33,11 +33,225 @@
 #include "tree.h"
 #include "pavement.h"
 #include "thermal.h"
+#include "dcp.h"
 #include "emscripten/emscripten.h"
 #include "emscripten/bind.h"
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 using namespace OP;
 using namespace emscripten;
+
+/*
+ * A DCP test is made from three arrays: the blows before each reading,
+ * the readings and the depths of the user defined layers.
+ */
+static DCPtest *
+dcptest_make(val blows, val depth, val layers)
+{
+	const std::vector<double> b = convertJSArrayToNumberVector<double>(blows);
+	const std::vector<double> d = convertJSArrayToNumberVector<double>(depth);
+	const std::vector<double> l = convertJSArrayToNumberVector<double>(layers);
+
+	if (b.size() != d.size())
+		throw std::invalid_argument(
+			"There must be a number of blows for each reading!");
+	return new DCPtest(static_cast<unsigned>(d.size()),b.data(),d.data(),
+		static_cast<unsigned>(l.size()),l.data());
+}
+
+static double
+dcptest_DSN800(const DCPtest & t)
+{
+	return t.DSN800();
+}
+
+static double
+dcptest_B(const DCPtest & t)
+{
+	return t.B();
+}
+
+static double
+dcptest_A(const DCPtest & t)
+{
+	return t.A();
+}
+
+/*
+ * A layer is returned as a plain object, so that there is nothing for
+ * the caller to delete.
+ */
+static val
+dcptest_layer(const DCPtest & t, bool redefined, unsigned i)
+{
+	const DCPlayer l = t.layer(redefined,i);
+	val o = val::object();
+
+	o.set("top",l.top);
+	o.set("bottom",l.bottom);
+	o.set("mean",l.mean());
+	o.set("stddev",l.stddev());
+	o.set("lambda",l.lambda);
+	o.set("zeta",l.zeta);
+	o.set("points",l.points);
+	return o;
+}
+
+/*
+ * Get a member of an object, if it has one.
+ */
+static bool
+dcptest_get(const val & o, const char * key, val & v)
+{
+	if (o.isUndefined() || o.isNull())
+		return false;
+	v = o[key];
+	return !(v.isUndefined() || v.isNull());
+}
+
+/*
+ * The report takes an object with any of: area, road, distance,
+ * position, date, category ('A', 'B' or 'C'), base ('granular' or
+ * 'cemented'), moisture ('wet', 'moist', 'optimum' or 'dry'), and
+ * expectedDepth and expectedDN (arrays, for the expected pavement), and
+ * traffic (the design traffic, for the check against the catalogue).
+ */
+struct dcptest_info {
+	DCPreport info;
+	std::string area, road, position, date;
+	std::vector<double> md, mDN;
+
+	explicit dcptest_info(const val & o);
+};
+
+dcptest_info::dcptest_info(const val & o)
+{
+	std::string s;
+	val v = val::undefined();
+
+	if (dcptest_get(o,"area",v)) {
+		area = v.as<std::string>();
+		info.area = area.c_str();
+	}
+	if (dcptest_get(o,"road",v)) {
+		road = v.as<std::string>();
+		info.road = road.c_str();
+	}
+	if (dcptest_get(o,"distance",v))
+		info.distance = v.as<double>();
+	if (dcptest_get(o,"position",v)) {
+		position = v.as<std::string>();
+		info.position = position.c_str();
+	}
+	if (dcptest_get(o,"date",v)) {
+		date = v.as<std::string>();
+		info.date = date.c_str();
+	}
+	if (dcptest_get(o,"category",v)) {
+		s = v.as<std::string>();
+		info.category = (s.empty() ? '?' : s[0]);
+	}
+	if (dcptest_get(o,"base",v)) {
+		s = v.as<std::string>();
+		switch (s.empty() ? '?' : s[0]) {
+		case 'g': case 'G':
+			info.basetype = DCPreport::base::granular;
+			break;
+		case 'c': case 'C':
+			info.basetype = DCPreport::base::cemented;
+			break;
+		default:
+			throw std::invalid_argument(
+				"The base type must be granular or cemented!");
+		}
+	}
+	if (dcptest_get(o,"moisture",v)) {
+		s = v.as<std::string>();
+		switch (s.empty() ? '?' : s[0]) {
+		case 'w': case 'W':
+			info.condition = DCPreport::moisture::wet;
+			break;
+		case 'm': case 'M':
+			info.condition = DCPreport::moisture::moist;
+			break;
+		case 'o': case 'O':
+			info.condition = DCPreport::moisture::optimum;
+			break;
+		case 'd': case 'D':
+			info.condition = DCPreport::moisture::dry;
+			break;
+		default:
+			throw std::invalid_argument(
+				"The moisture must be wet, moist, optimum or dry!");
+		}
+	}
+	if (dcptest_get(o,"expectedDepth",v)) {
+		md = convertJSArrayToNumberVector<double>(v);
+		if (!dcptest_get(o,"expectedDN",v))
+			throw std::invalid_argument(
+				"The expected pavement needs a DN for each layer!");
+		mDN = convertJSArrayToNumberVector<double>(v);
+		if (md.size() != mDN.size())
+			throw std::invalid_argument(
+				"The expected pavement needs a DN for each layer!");
+		info.nm = static_cast<unsigned>(md.size());
+		info.md = md.data();
+		info.mDN = mDN.data();
+	}
+	if (dcptest_get(o,"traffic",v))
+		info.traffic = v.as<double>();
+}
+
+static std::string
+dcptest_html(const DCPtest & t, val o)
+{
+	return t.HTML(dcptest_info(o).info);
+}
+
+/*
+ * The plots are 'balance' (the balance curve) and 'strength' (the layer
+ * strength diagram), and take the same object as the report.
+ */
+static std::string
+dcptest_svg(const DCPtest & t, std::string plot, val o)
+{
+	if (plot == "balance")
+		return t.SVG(DCPplot::balance,dcptest_info(o).info);
+	if (plot == "strength")
+		return t.SVG(DCPplot::strength,dcptest_info(o).info);
+	throw std::invalid_argument("The plot must be balance or strength!");
+}
+
+/*
+ * The check against the design catalogue, as a plain object.
+ */
+static val
+dcptest_design(const DCPtest & t, double traffic)
+{
+	const DCPdesign & cat = DCPdesign::find(traffic);
+	val o = val::object(), a = val::array();
+	bool ok = (t.DSN800() >= cat.DSN800);
+
+	for (unsigned i = 0; i < DCPdesign::layers; i++) {
+		const DCPlayer l = t.design(i);
+		val r = val::object();
+		r.set("top",l.top);
+		r.set("bottom",l.bottom);
+		r.set("mean",l.mean());
+		r.set("required",cat.DN[i]);
+		r.set("ok",l.mean() <= cat.DN[i]);
+		ok = ok && (l.mean() <= cat.DN[i]);
+		a.call<void>("push",r);
+	}
+	o.set("name",std::string(cat.name));
+	o.set("traffic",cat.traffic);
+	o.set("DSN800",cat.DSN800);
+	o.set("layers",a);
+	o.set("ok",ok);
+	return o;
+}
 
 EMSCRIPTEN_BINDINGS(openpave) {
 	class_<point2d>("point2d")
@@ -248,6 +462,17 @@ EMSCRIPTEN_BINDINGS(openpave) {
 	.function("removedeflections",&LEbackcalc::removedeflections)
 	.function("setup",&LEbackcalc::setup)
 	.function("backcalc",&LEbackcalc::backcalc)
+	;
+	class_<DCPtest>("DCPtest")
+	.constructor(&dcptest_make,allow_raw_pointers())
+	.property("DSN800",&dcptest_DSN800)
+	.property("B",&dcptest_B)
+	.property("A",&dcptest_A)
+	.function("layers",&DCPtest::layers)
+	.function("layer",&dcptest_layer)
+	.function("design",&dcptest_design)
+	.function("svg",&dcptest_svg)
+	.function("html",&dcptest_html)
 	;
 	EM_ASM(
 		Module['pavedata']['type'] = Module['pavedata.type'];

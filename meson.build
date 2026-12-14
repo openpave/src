@@ -85,8 +85,17 @@ sys_deps = [
 	cxx.find_library('rt', required: false),
 ]
 
+# The template for the DCP report, which is made with the Python that is
+# running Meson.
+dcpsvg_h = custom_target('dcpsvg.h',
+	input: ['src/dcpsvg.py', 'src/dcp.h'],
+	output: 'dcpsvg.h',
+	command: [import('python').find_installation(), '@INPUT@', '@OUTPUT@'],
+)
+
 # The core code, as a static library.
 openpave_lib = static_library('openpave',
+	'src/dcp.cpp', dcpsvg_h,
 	'src/linalg.cpp',
 	'src/numerics.cpp',
 	'src/pavement.cpp',

@@ -11,7 +11,8 @@ Building
 
 The calculations are in a MEX file, which is built from source, so you
 need a C++20 compiler that MATLAB knows about (Visual C++ 2022 or later on
-Windows; run `mex -setup C++` to choose it). Then, in MATLAB:
+Windows; run `mex -setup C++` to choose it), and Python 3 on the path, which
+makes one of the header files. Then, in MATLAB:
 
     cd matlab         % this directory
     build

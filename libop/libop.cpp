@@ -65,7 +65,10 @@ DllMain(HANDLE, DWORD fdwReason, LPVOID) noexcept
 #include "tree.h"
 #include "pavement.h"
 #include "thermal.h"
+#include "dcp.h"
 #include "libop.h"
+#include <cstring>
+#include <string>
 
 using namespace OP;
 
@@ -840,4 +843,181 @@ OP_HT_Reset(const long token) noexcept
 		return true;
 	}
 	return false;
+}
+
+static void
+copy_layer(double res[6], const DCPlayer & l) noexcept {
+	res[0] = l.top;
+	res[1] = l.bottom;
+	res[2] = l.mean();
+	res[3] = l.stddev();
+	res[4] = l.lambda;
+	res[5] = l.zeta;
+}
+
+int OP_EXPORT
+OP_DCP_Calc(const unsigned np, const double * blows, const double * depth,
+	        const unsigned nl, const double * layers,
+	        double res[3], double (* def)[6], double (* redef)[6]) noexcept
+{
+	unsigned i, ns;
+	int rv = -1;
+
+	try {
+		DCPtest test(np,blows,depth,nl,layers);
+		ns = test.layers(true);
+		if (test.layers(false) != nl || ns > nl)
+			throw std::runtime_error("Unexpected number of DCP layers!");
+		res[0] = test.DSN800();
+		res[1] = test.B();
+		res[2] = test.A();
+		for (i = 0; i < nl; i++)
+			copy_layer(def[i],test.layer(false,i));
+		for (i = 0; i < ns; i++)
+			copy_layer(redef[i],test.layer(true,i));
+		rv = static_cast<int>(ns);
+	} catch (const std::exception & e) {
+		event_msg(EVENT_ERROR,e.what());
+		rv = -1;
+	}
+#if defined(_MSC_VER) || defined(__MINGW32__)
+	_clearfp();
+#endif
+	return rv;
+}
+
+int OP_EXPORT
+OP_DCP_Design(const unsigned np, const double * blows, const double * depth,
+	          const double traffic, double res[2], double (* lay)[4]) noexcept
+{
+	const double all[] = {DCP_DEPTH};
+	unsigned i;
+	int rv = -1;
+
+	try {
+		const DCPdesign & cat = DCPdesign::find(traffic);
+		DCPtest test(np,blows,depth,1,all);
+		rv = 0;
+		res[0] = test.DSN800();
+		res[1] = cat.DSN800;
+		if (res[0] < res[1])
+			rv++;
+		for (i = 0; i < DCPdesign::layers; i++) {
+			const DCPlayer l = test.design(i);
+			lay[i][0] = l.top;
+			lay[i][1] = l.bottom;
+			lay[i][2] = l.mean();
+			lay[i][3] = cat.DN[i];
+			if (lay[i][2] > lay[i][3])
+				rv++;
+		}
+	} catch (const std::exception & e) {
+		event_msg(EVENT_ERROR,e.what());
+		rv = -1;
+	}
+#if defined(_MSC_VER) || defined(__MINGW32__)
+	_clearfp();
+#endif
+	return rv;
+}
+
+/*
+ * Copy some text out to a buffer, and return how long it really is.
+ */
+static int
+copy_text(char * buf, const unsigned len, const std::string & s)
+{
+	if (buf != nullptr && len > 0) {
+		const size_t n = (s.size() < len ? s.size() : len-1);
+		memcpy(buf,s.data(),n);
+		buf[n] = '\0';
+	}
+	return static_cast<int>(s.size());
+}
+
+int OP_EXPORT
+OP_DCP_SVG(const unsigned np, const double * blows, const double * depth,
+	       const unsigned nl, const double * layers, const unsigned plot,
+	       const unsigned nm, const double * md, const double * mDN,
+	       const double traffic, char * buf, const unsigned len) noexcept
+{
+	int rv = -1;
+
+	if (plot > 1) {
+		event_msg(EVENT_ERROR,"Invalid plot!");
+		return -1;
+	}
+	try {
+		DCPtest test(np,blows,depth,nl,layers);
+		DCPreport info;
+		info.nm = nm;
+		info.md = md;
+		info.mDN = mDN;
+		info.traffic = traffic;
+		rv = copy_text(buf,len,test.SVG((plot == 0 ? DCPplot::balance
+			: DCPplot::strength),info));
+	} catch (const std::exception & e) {
+		event_msg(EVENT_ERROR,e.what());
+		rv = -1;
+	}
+#if defined(_MSC_VER) || defined(__MINGW32__)
+	_clearfp();
+#endif
+	return rv;
+}
+
+int OP_EXPORT
+OP_DCP_HTML(const unsigned np, const double * blows, const double * depth,
+	        const unsigned nl, const double * layers,
+	        const char * area, const char * road, const double distance,
+	        const char * position, const char * date,
+	        const unsigned category, const unsigned base,
+	        const unsigned moisture,
+	        const unsigned nm, const double * md, const double * mDN,
+	        const double traffic, char * buf, const unsigned len) noexcept
+{
+	int rv = -1;
+
+	if (category > 2 || base > 1 || moisture > 3) {
+		event_msg(EVENT_ERROR,"Invalid category, base type or moisture!");
+		return -1;
+	}
+	try {
+		DCPtest test(np,blows,depth,nl,layers);
+		DCPreport info;
+		info.area = area;
+		info.road = road;
+		info.distance = distance;
+		info.position = position;
+		info.date = date;
+		info.category = "ABC"[category];
+		info.basetype = (base == 0 ? DCPreport::base::granular
+			: DCPreport::base::cemented);
+		switch (moisture) {
+		case 0:
+			info.condition = DCPreport::moisture::wet;
+			break;
+		case 1:
+			info.condition = DCPreport::moisture::moist;
+			break;
+		case 2:
+			info.condition = DCPreport::moisture::optimum;
+			break;
+		default:
+			info.condition = DCPreport::moisture::dry;
+			break;
+		}
+		info.nm = nm;
+		info.md = md;
+		info.mDN = mDN;
+		info.traffic = traffic;
+		rv = copy_text(buf,len,test.HTML(info));
+	} catch (const std::exception & e) {
+		event_msg(EVENT_ERROR,e.what());
+		rv = -1;
+	}
+#if defined(_MSC_VER) || defined(__MINGW32__)
+	_clearfp();
+#endif
+	return rv;
 }

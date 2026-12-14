@@ -1,6 +1,6 @@
 /**************************************************************************
 
-	DCP.CPP - Implementation for the DCP class.
+	DCP.CPP - Analysis of dynamic cone penetrometer tests.
 
 	The contents of this file are subject to the Academic Development
 	and Distribution License Version 1.0 (the "License"); you may not
@@ -32,104 +32,53 @@
 			Changes to algorithms to make them more correct rather
 			  than just like DCP v3.0.
 		 2003/07/25 - Changes and corrections from Morris de Beer.
+		2026/12/07 - Removed the Windows code and gnuplot, and write
+			the plots as SVG instead.
+			Use the meta-analysis relationships for CBR, UCS and
+			  elastic modulus.
+			Made into a class in the library, without a program.
 
 **************************************************************************/
 
-#include <cstdlib>
+#include "dcp.h"
+#include "dcpsvg.h"
+#include "list.h"
+#include <cfloat>
 #include <cmath>
-#include <iostream>
-#include <fstream>
-#include <strstream>
-#if defined(XP_PC)
-#include <windows.h>
-#else
-#define _EVENT_IMP
-#endif
+#include <cstring>
+#include <memory>
+#include <stdexcept>
+#include <string>
 
 namespace OP {
 
 using namespace std;
 
 /*
- * A quick helper routine which copies a C++ stream into a string,
- * cleaning it of all undesirable characters as it goes.  The user must
- * delete the string once it has been processed.
- */
-char * copystream(istream & in) {
-	ostrstream out;
-	char c, l = '\0';
-
-	in >> ws;
-	while (!in.eof() && (c = (char)in.get()) != '\n') {
-		// Change all undesirable characters to spaces
-		if (isalnum(c) == 0 && ispunct(c) == 0) {
-			c = ' ';
-		}
-		if (c != ' ') {
-			if (l == ' ') {
-				// If the last character was a space, and the current is not
-				// then output a space.
-				out.put(l);
-			}
-			// Output the current character.
-			out.put(c);
-		}
-		l = c;
-	}
-	out.put('\0');
-
-	return (out.str());
-};
-
-/*
- * A small helper function for outputing numbers to a stream.
- */
-ostream & outnum(ostream & out, int w, int p, double v) {
-	out.width(w);
-	out.precision(p);
-	out << v;
-	return (out);
-};
-
-/*
- * A global error stream, so that we have somewhere to complain
- * about things.
- */
-ofstream err("easydcp.err", ios::trunc);
-
-/*
- * Some DCP maths...
- * By default DCP readings and analysis are performed over 800 mm.
- * By convention, DN is the penetration rate per blow and DSN800
- * is the number of blows to 800 mm.
- */
-#define STD_DEPTH 800
-
-/*
- * Regression equations for CBR from penetration rate.
- */
-double CBR(double DN) {
-	if (DN > 2.0) {
-	  return (410.0*(pow(DN,-1.27)));
-	}
-	else {
-	  return (66.66*DN*DN - 330.0*DN + 563.33);
-	}
-};
-
-/*
- * Regression equations for UCS from CBR.
- */
-double UCS(double DN) {
-	return (15*pow(CBR(DN),0.88));
-};
-
-/*
- * Regression equations for elastic modulus from penetration rate.
+ * Elastic modulus from penetration rate.
  */
 double EMod(double DN) {
 	if (DN > 0) {
-		return (pow(10, 3.04758 - 1.06166*log10(DN)));
+		return (pow(10, DCP_EMOD_A + DCP_EMOD_B*log10(DN)));
+	}
+	else {
+		return (1E5);
+	}
+};
+
+/*
+ * In-situ CBR from penetration rate.
+ */
+double CBR(double DN) {
+	return (pow(10, (log10(EMod(DN)) - DCP_CBR_A)/DCP_CBR_B));
+};
+
+/*
+ * UCS from penetration rate.
+ */
+double UCS(double DN) {
+	if (DN > 0) {
+		return (pow(10, (log10(DN) - DCP_UCS_A)/DCP_UCS_B));
 	}
 	else {
 		return (1E5);
@@ -140,28 +89,193 @@ double EMod(double DN) {
  * The equation for the standard pavement balance curves.
  */
 double SPBC(double B, double depth) {
-	double D = (100*depth)/STD_DEPTH;
+	double D = (100*depth)/DCP_DEPTH;
 	return (D*(400*B + pow(100-B,2))/(4*B*D + pow(100-B,2)));
 };
 
+/*
+ * A test is drawn as two plots, which are SVG images, and these are also
+ * used in a report on the test, which is an HTML page.  Nearly all of
+ * each is the same for every test, so that is in templates which are
+ * made by dcpsvg.py when we are built, and what follows are some helpers
+ * to make the parts which change.
+ */
+
+/*
+ * Format a number with a fixed number of decimal places.  This is done
+ * by hand so that it does not depend on the locale, or need the whole
+ * of the streams library.
+ */
+static string numstr(double v, int p) {
+	string s;
+	int i;
+
+	if (!(fabs(v) < 1e15)) {
+		return ("-");
+	}
+	v = round(v*pow(10.0,p));
+	if (v < 0) {
+		v = -v;
+		s = "-";
+	}
+	// The digits come out backwards.
+	string digits;
+	for (i = 0; i < p || v > 0 || i == p; i++) {
+		if (i == p && p > 0) {
+			digits += '.';
+		}
+		digits += static_cast<char>('0' + static_cast<int>(fmod(v,10.0)));
+		v = floor(v/10);
+	}
+	s.append(digits.rbegin(),digits.rend());
+	return (s);
+};
+
+/*
+ * Escape a string so that it can be used as XML text.
+ */
+static string xmlstr(const char * s) {
+	string out;
+
+	for (size_t i = 0; s != 0 && s[i] != '\0'; i++) {
+		switch (s[i]) {
+			case '&':
+				out += "&amp;";
+				break;
+			case '<':
+				out += "&lt;";
+				break;
+			case '>':
+				out += "&gt;";
+				break;
+			default:
+				out += s[i];
+		}
+	}
+	return (out);
+};
+
+/*
+ * Fill in one of the templates.  Each name in double braces is replaced
+ * by the value of the field with that name.
+ */
+struct SVGField {
+	const char * name;
+	string value;
+};
+
+static string svgfill(const char * const * pieces, size_t np,
+		const SVGField * fields, size_t n) {
+	string out;
+	size_t i, j, len;
+
+	out.reserve(16384);
+	for (j = 0; j < np; j++) {
+		const char * s = pieces[j], * b, * e;
+		while ((b = strstr(s,"{{")) != 0) {
+			out.append(s,b);
+			b += 2;
+			if ((e = strstr(b,"}}")) == 0) {
+				throw logic_error("The DCP report template is broken!");
+			}
+			len = static_cast<size_t>(e-b);
+			for (i = 0; i < n; i++) {
+				if (strlen(fields[i].name) == len
+				 && strncmp(fields[i].name,b,len) == 0) {
+					break;
+				}
+			}
+			if (i == n) {
+				throw logic_error("Unknown field in the DCP report template!");
+			}
+			out += fields[i].value;
+			s = e+2;
+		}
+		out += s;
+	}
+	return (out);
+};
+
+template<size_t NP, size_t N>
+static string svgfill(const char * const (& pieces)[NP],
+		const SVGField (& fields)[N]) {
+	return (svgfill(pieces,NP,fields,N));
+};
+
+/*
+ * The path data for a line on one of the plots.  In the templates each
+ * plot is DCP_SVG_PLOT square with the origin at the top left, and
+ * anything outside of it is clipped.  Across the plot is either 0 to
+ * 100, or three decades of DN from 0.1 mm/blow on a log scale.
+ */
+struct SVGPath {
+	string d;
+	bool log;									// Is this on the log scale?
+	bool pen;									// Is the pen down?
+
+	double px(double v) const {
+		if (!log) {
+			return (DCP_SVG_PLOT*v/100);
+		}
+		// Keep the wild values within sight of the plot.
+		if (!(v > 1e-4)) {
+			return (-DCP_SVG_PLOT);
+		}
+		if (v > 1e5) {
+			return (2*DCP_SVG_PLOT);
+		}
+		return (DCP_SVG_PLOT*(log10(v)+1)/3);
+	};
+	double py(double depth) const {
+		return (DCP_SVG_PLOT*depth/DCP_DEPTH);
+	};
+	// Draw a straight line to this point.
+	void Point(double v, double depth) {
+		d += (pen ? 'L' : 'M');
+		d += numstr(px(v),1);
+		d += ',';
+		d += numstr(py(depth),1);
+		pen = true;
+	};
+	// Step across to this value, and then down to this depth.
+	void Step(double v, double depth) {
+		if (!pen) {
+			Point(v,depth);
+		}
+		else {
+			d += 'H';
+			d += numstr(px(v),1);
+			d += 'V';
+			d += numstr(py(depth),1);
+		}
+	};
+	// Lift the pen.
+	void Break() {
+		pen = false;
+	};
+
+	explicit SVGPath(bool l)
+	  : log(l), pen(false) {
+	};
+};
+
 // Quick forward declare...
-struct DCPPoint;
-struct DCPLayer;
-struct DCPLayerList;
-struct DCPTest;
-struct DCPSet;
+struct dcp_point;
+struct dcp_layer;
+struct dcp_layerlist;
+struct dcp_test;
 
 /*
  * A structure to hold a linked list of DCP measurements.  A DCP
  * measurement is defined as a single reading of the penetration
  * after some number of blows.  These are members of a doublely
- * linked list, which is owned by a DCPTest.
+ * linked list, which is owned by a dcp_test.
  */
-struct DCPPoint {
+struct dcp_point : public listelement_o<dcp_test,dcp_point> {
 	// List management stuff.
-	DCPTest * owner;
-	DCPPoint * prev;
-	DCPPoint * next;
+	using listelement_o<dcp_test,dcp_point>::owner;
+	using listelement_o<dcp_test,dcp_point>::prev;
+	using listelement_o<dcp_test,dcp_point>::next;
 
 	// Raw data.
 	double blows;								// The number of blows.
@@ -187,27 +301,21 @@ struct DCPPoint {
 	// The normalised DSN.
 	double nDSN();								// Only after declaring B.
 
-	void Dump(ostream & out);				// Debugging dump.
-	void GNUPlotBlows(ostream & out);	// Blows vs depth for plotting.
-	void GNUPlotDN(ostream & out);		// DN vs depth for plotting.
-	void GNUPlotDSN(ostream & out);		// DSN vs depth for plotting.
 
 	// Construct a point in the list after p.
-	DCPPoint(DCPTest * o, DCPPoint * p, double b, double d, type s);
-	// Delete this measurement
-	~DCPPoint();
+	dcp_point(dcp_test * o, dcp_point * p, double b, double d, type s);
 };
 
 /*
  * A structure to hold a pavement layer, as interpreted by the DCP.
  * Each layer is part of a doublely linked list of pavement layers
- * which extend  down to STD_DEPTH.
+ * which extend  down to DCP_DEPTH.
  */
-struct DCPLayer {
+struct dcp_layer : public listelement_o<dcp_layerlist,dcp_layer> {
 	// List management stuff.
-	DCPTest * owner;
-	DCPLayer * prev;
-	DCPLayer * next;
+	using listelement_o<dcp_layerlist,dcp_layer>::owner;
+	using listelement_o<dcp_layerlist,dcp_layer>::prev;
+	using listelement_o<dcp_layerlist,dcp_layer>::next;
 
 	// Raw data.
 	double bottom;								// The depth at the bottom of the layer.
@@ -227,13 +335,14 @@ struct DCPLayer {
 	double thickness() {
 		return (bottom - top());
 	};
-	// The mean of DN.
+	// The mean of DN.  The moments are those of a log-normal distribution
+	// in natural logs, so the variance of log10(DN) is scaled by ln(10).
 	double mean() {
-		return (pow(10,lamba+zeta*zeta/2));
+		return (pow(10,lamba+M_LN10*zeta*zeta/2));
 	};
 	// The stdddev of DN.
 	double stddev() {
-		return sqrt(pow(mean(),2)*(pow(10,zeta*zeta)-1));
+		return (mean()*sqrt(pow(10,M_LN10*zeta*zeta)-1));
 	};
 	// A deviation from DN.
 	double range(double r) {
@@ -257,86 +366,86 @@ struct DCPLayer {
 		double N2 = points;
 		double s1 = pow(prev->zeta,2);
 		double s2 = pow(zeta,2);
-		return fabs(prev->lamba - lamba)*sqrt((N1+N2-2)*N1*N2/((N1+N2)*(N1*s1+N2*s2)));
-
+		double d = fabs(prev->lamba - lamba);
+		double n = (N1+N2-2)*N1*N2;
+		double v = (N1+N2)*(N1*s1+N2*s2);
+		// Layers with the same DN, or without enough points to tell
+		// them apart, are as close as can be.
+		if (d == 0.0 || n <= 0.0) {
+			return (0.0);
+		}
+		// Layers with no variation and different DNs are as far apart
+		// as can be, but are still closer than an infinite limit.
+		if (v <= 0.0) {
+			return (DBL_MAX);
+		}
+		return (d*sqrt(n/v));
 	};
 	// Nudge the layer bottom to better match the data.
 	void Nudge();
 	
 	void Calculate(); 					  	// Do the deed.
-	void Dump(ostream & out);           // Debugging Dump.
-	void GNUPlotTable(ostream & out);	// Make a table of values.
-	void GNUPlotDN(ostream & out);      // AvgDN vs depth for plotting.
+	// A row for the table.
+	string HTMLRow(char category);
 
-	// Construct a point in the list after p.
-	DCPLayer(DCPTest * o, DCPLayer * p, double b, type s);
-	// Delete this layer.
-	~DCPLayer();
+	// Construct a layer in the list after p.
+	dcp_layer(dcp_layerlist * o, dcp_layer * p, double b, type s);
 };
 
 /*
  * A container for pavement layers.  This does most of the work for
- * the DCPLayer.
+ * the dcp_layer.
  */
-struct DCPLayerList {
+struct dcp_layerlist : public list_owned<dcp_layerlist,dcp_layer> {
 	// List management stuff.
-	DCPTest * owner;
-	DCPLayer * head;							// The head of the linked list.
+	using list_owned<dcp_layerlist,dcp_layer>::first;
+	dcp_test * test;							// The test which we are for.
 
 	// Count the number of layers
 	int Layers();
-	// Retrives the global standard pavement layer thicknesses.
-	void LoadStandard();
 	// Make up some redefined layers.
 	void LoadRedefined();
 	// Inserts a pavement layer.
-	DCPLayer * AddLayer(double b, DCPLayer::type s);
+	dcp_layer * AddLayer(double b, dcp_layer::type s);
 	// Removes a pavement layer.
-	DCPLayer * RemoveLayer(double b);
+	dcp_layer * RemoveLayer(double b);
 	// Find the closest (statistically speaking) layers.
-	DCPLayer * Closest(double t_lim);
+	dcp_layer * Closest(double t_lim);
 
-	void ReadFile(istream & in);			// Read the thicknesses from a istream.
-	void ReadModel(istream & in);       // Read strengths from a istream.
 	void Calculate();                   // Hot digity.
 	void Consolidate();                 // Get rid of thin layers.
-	void Dump(ostream & out);           // Debugging dump of the list.
-	void GNUPlotTable(ostream & out, double pos);
-	void GNUPlotDN(ostream & out);      // DN vs depth for plotting.
+	// The rows of a table of the layers.
+	string HTMLRows(char category);
+	// AvgDN vs depth for plotting.
+	string SVGDN();
 
-	// Constructor for calculated layers.
-	DCPLayerList(DCPTest * o);
-	// Constructor for layers which are just storage.
-	DCPLayerList(DCPSet *);
-	~DCPLayerList();
+	dcp_layerlist(dcp_test * o);
 };
 
 /*
  * A container for a list of DCP measurements.  Most of the analysis
- * is based around this list.  This is also a member of a doublely
- * linked list, managed by DCPSet.
+ * is based around this list.
  */
-struct DCPTest {
+struct dcp_test : public list_owned<dcp_test,dcp_point> {
 	// List management stuff.
-	DCPSet * owner;
-	DCPTest * prev;
-	DCPTest * next;
-	DCPPoint * head;							// The beginning of the linked list.
-	DCPPoint * data;							// Normally refers to the last item.
+	using list_owned<dcp_test,dcp_point>::first;
+	dcp_point * data;							// Normally refers to the last item.
 
 	// Raw Data.
-	double distance;							// The kilometer post.
-	char * position;                    // The lateral position.
-	char * date;                        // The date of the test.
-	int blows;                          // The blows per measurement.
-	DCPLayerList * standard;				// The standard layers.
-	DCPLayerList * redefined;				// The redefined layers.
+	double zero;								// The reading at the surface.
+	double step;								// The blows per measurement.
+	dcp_layerlist * standard;				// The standard layers.
+	dcp_layerlist * redefined;				// The redefined layers.
+	dcp_layerlist * design;					// The layers of the catalogue.
 
 	// Calculated data.
-	double DSN800;                      // The No. of blows to STD_DEPTH
+	double DSN800;                      // The No. of blows to DCP_DEPTH
 	double B, A, sA;							// The SPBC parameters.
 
-
+	// Adds a reading to the end of the list.
+	void Reading(double blows, double reading);
+	// Makes sure that the readings get to DCP_DEPTH.
+	void Finish();
 	// Adds a set of faked measurements, pretending to be a layer.
 	void InsertLayer(double strength);
 	// Extrapolates blows for a given depth.
@@ -347,194 +456,69 @@ struct DCPTest {
 	void CalcSPBC();
 	void FitSPBC();
 
-	void ReadFile(istream & in);			// Reads in line from a head file
 	void Calculate();							// Does the calculations
-	void Dump(ostream & out);				// Debugging dump.
-	// Plotting routines.
-	void GNUPlotNormalized(ostream & out);
-	void GNUPlotDN(ostream & out);
-	void GNUPlotBlows(ostream & out);
-	void GNUPlotDSN(ostream & out);
-	void GNUPlot(const char * output, int plotno);
-	void Summary(ostream & out);			// Output a summary of the test.
+	// The lines on the plots, as SVG path data.
+	string SVGDN();
+	string SVGBlows();
+	string SVGDSN();
+	string SVGSPBC();
+	// The plots, which have their own style unless they are for the
+	// report.
+	string SVGBalance(bool style);
+	string SVGStrength(const DCPreport & info, bool style);
+	// The report on the test.
+	string HTML(const DCPreport & info);
 
-	// Constructor which inserts after p.
-	DCPTest(DCPSet * o, DCPTest * p);
-	// Delete this point.
-	~DCPTest();
-};
-
-/*
- * A linked list of DCP points, along with the header data which
- * applies to the entire set.
- */
-struct DCPSet {
-	DCPTest * head;							// The head of the list of DCP tests.
-
-	char * area;                        // The area where the road is found.
-	char * road;                        // The road number.
-	enum {A, B, C} category;            // The type of road (A, B or C).
-	enum {granular, cemented} basetype; // The base type.
-	enum {wet, moist, optimum, dry } moisture;
-													// The moisture condition.
-	DCPLayerList * model;					// The model pavement, just ploted.
-	DCPLayerList * standard;            // The standard pavement depths.
-
-	void ReadFile(istream & in);        // Read in an entire data file.
-	void Calculate();                   // Do all the calculations.
-	void Dump(ostream & out);           // Debugging dump.
-	void GNUPlot(const char * output);  // Plot all the data.
-	void Summary(const char * output);  // Output a summary.
-
-	DCPSet();
-	~DCPSet();
+	dcp_test();
+	~dcp_test();
 };
 
 /*
  *  Constructor for a measurement, insterted in the list after p.
  */
-DCPPoint::DCPPoint(DCPTest * o, DCPPoint * p, double b, double d, type s) {
-	owner = o;
-	prev = p, next = 0;
+dcp_point::dcp_point(dcp_test * o, dcp_point * p, double b, double d, type s)
+  : listelement_o<dcp_test,dcp_point>(o,p) {
 	blows = b, depth = d;
 	source = s;
-	if (prev != 0) {
-		if (prev->next != 0) {
-			next = prev->next;
-			next->prev = this;
-		}
-		prev->next = this;
-	}
-};
-
-/*
- * Remove this element from the list.
- */
-DCPPoint::~DCPPoint() {
-	if (prev != 0) {
-		prev->next = next;
-	}
-	if (next != 0) {
-		next->prev = prev;
-	}
 };
 
 /*
  * DSN is the percentage of the total number of blows to 800 mm.
  */
-double inline DCPPoint::DSN() {
+double inline dcp_point::DSN() {
 	return (owner->DSN800 <= 0.0 ? 0.0 : 100*blows/owner->DSN800);
 };
 
 /*
  * The normalised DSN is the deviation from the SPBC.
  */
-double inline DCPPoint::nDSN() {
+double inline dcp_point::nDSN() {
 	return (DSN() - SPBC(owner->B,depth));
-};
-
-/*
- * Dump the raw structure to some output stream for debugging.
- */
-void DCPPoint::Dump(ostream & out) {
-	outnum(out,8,3,blows) << ' ';
-	outnum(out,8,3,depth) << ' ';
-	switch (source) {
-		case measured:
-			out << "M ";
-			break;
-		case faked:
-			out << "F ";
-			break;
-		case extrapolated:
-			out << "E ";
-			break;
-	}
-	outnum(out,8,3,DN()) << ' ';
-	outnum(out,8,3,DSN()) << endl;
-};
-
-/*
- * Write DN vs depth for plotting.
- */
-void DCPPoint::GNUPlotDN(ostream & out) {
-	outnum(out,8,3,DN()) << '\t';
-	outnum(out,8,1,depth) << endl;
-};
-
-/*
- * Write the blows vs depth for plotting.
- * An extra line is inserted every time the blows goes past a
- * multiple of 100 to create the wrap around graphing effect.
- */
-void DCPPoint::GNUPlotBlows(ostream & out) {
-	int b, p;
-
-	b = (int)(blows)%100;
-	if (prev != 0) {
-		p = (int)(prev->blows)%100;
-		if (b < p) {
-			outnum(out,8,0,100+b) << '\t';
-			outnum(out,8,1,depth) << endl << endl;
-			outnum(out,8,0,p-100) << '\t';
-			outnum(out,8,1,prev->depth) << endl;
-		}
-	}
-	outnum(out,8,0,b) << '\t';
-	outnum(out,8,1,depth) << endl;
-};
-
-/*
- * Write the DSN vs depth for plotting.
- */
-void DCPPoint::GNUPlotDSN(ostream & out) {
-	outnum(out,8,3,DSN()) << '\t';
-	outnum(out,8,1,depth) << endl;
 };
 
 /*
  * Simple constructor for a layer.
  */
-DCPLayer::DCPLayer(DCPTest * o, DCPLayer * p, double b, DCPLayer::type s) {
-	owner = o;
-	prev = p, next = 0;
+dcp_layer::dcp_layer(dcp_layerlist * o, dcp_layer * p, double b, dcp_layer::type s)
+  : listelement_o<dcp_layerlist,dcp_layer>(o,p) {
 	bottom = b;
 	lamba = zeta = 0.0;
 	points = 0;
 	source = s;
-	if (prev != 0) {
-		if (prev->next != 0) {
-			next = prev->next;
-			next->prev = this;
-		}
-		prev->next = this;
-	}
-};
-
-/*
- * Simple destructor for a layer.
- */
-DCPLayer::~DCPLayer() {
-	if (prev != 0) {
-		prev->next = next;
-	}
-	if (next != 0) {
-		next->prev = prev;
-	}
 };
 
 /*
  * Nudge the bottom of the layer up or down, depending on the point
  * which defines the interface.
  */
-void DCPLayer::Nudge() {
-	DCPPoint * point;
+void dcp_layer::Nudge() {
+	dcp_point * point;
 	double z1, z2;
 
 	if (next != 0) {
-		owner->ExtrapolatePoint(bottom);
-		point = owner->data;
-		while (point->prev != 0 && point->source == DCPPoint::extrapolated) {
+		owner->test->ExtrapolatePoint(bottom);
+		point = owner->test->data;
+		while (point->prev != 0 && point->source == dcp_point::extrapolated) {
 			point = point->prev;
 		}
 		z1 = fabs(z(point->DN())), z2 = fabs(next->z(point->DN()));
@@ -570,28 +554,27 @@ void DCPLayer::Nudge() {
 /*
  * Perform all of the calculations for a layer.
  */
-void DCPLayer::Calculate() {
-	DCPPoint * point;
+void dcp_layer::Calculate() {
+	dcp_point * point;
 	double SumwDN, SqrwDN;
 
 	// We should never call calculate for one of the global layer lists.
-	if (owner == 0 || owner->head == 0) {
-		err << "Attempting to calculate a layer not attached to a DCP test... " << endl;
-		exit(EXIT_FAILURE);
+	if (owner->test == 0 || owner->test->first == 0) {
+		throw runtime_error("Attempting to calculate a layer not attached to a DCP test");
 	}
 	// Figure out how many points we have.
 	SumwDN = 0.0;
 	points = 0;
 	// A simple way to get a good starting data pointer.
-	owner->ExtrapolatePoint(top());
-	point = owner->data;
+	owner->test->ExtrapolatePoint(top());
+	point = owner->test->data;
 	while (point != 0 && point->depth <= top()) {
 		point = point->next;
 	}
 	while (point != 0 && point->depth < bottom) {
 		// Clean up a bit.  These are leftover points,
 		// which we don't need.
-		if (point->source == DCPPoint::extrapolated) {
+		if (point->source == dcp_point::extrapolated) {
 			point = point->prev;
 			delete point->next;
 		}
@@ -605,13 +588,11 @@ void DCPLayer::Calculate() {
 	}
 	// We should never run off the bottom.
 	if (point == 0) {
-		err << "Attempting to calculate a layer not spanned by measurements... "
-			 << owner->owner->road << " " << owner->distance << endl;
-		exit(EXIT_FAILURE);
+		throw runtime_error("Attempting to calculate a layer not spanned by measurements");
 	}
 	// If the depth is greater than the bottom, extrapolate.
 	if (point->depth > bottom) {
-		owner->InsertExtrapolatedPoint(bottom);
+		owner->test->InsertExtrapolatedPoint(bottom);
 		point = point->prev;
 	}
 	if (point->penetration() > 0.0) {
@@ -619,8 +600,8 @@ void DCPLayer::Calculate() {
 	}
 	points++;
 	lamba = SumwDN/thickness();
-	// Set the owner's temp pointer to a nice value for the next layer.
-	owner->data = point;
+	// Set the test's temp pointer to a nice value for the next layer.
+	owner->test->data = point;
 
 	// Now that we have avgDN, do the squared calcs.
 	// XXX: Work out if we can do this in one loop.
@@ -635,179 +616,94 @@ void DCPLayer::Calculate() {
 };
 
 /*
- * Dump a layer for debugging.
+ * A cell in a layer table.
  */
-void DCPLayer::Dump(ostream & out) {
-	outnum(out,8,3,top()) << ' ';
-	outnum(out,8,3,bottom) << ' ';
-	switch (source) {
-		case model:
-			out << "M ";
-			break;
-		case standard:
-			out << "S ";
-			break;
-		case redefined:
-			out << "R ";
-			break;
-		case faked:
-			out << "F ";
-			break;
-		case stopped:
-			out << "B ";
-			break;
-	}
-	outnum(out,8,3,lamba) << ' ';
-	outnum(out,8,3,zeta) << ' ';
-	outnum(out,8,3,mean()) << ' ';
-	outnum(out,8,3,stddev()) << ' ';
-	outnum(out,8,0,points) << endl;
+static string htmlcell(const string & s) {
+	return ("<td>" + s + "</td>");
 };
 
 /*
- * Output a GNUPlot fragment for a table line.
+ * A range of values for the layer table, where we give up above some
+ * limit.
  */
-void DCPLayer::GNUPlotTable(ostream & out) {
+static string rangestr(double lower, double upper, double limit, const char * over) {
+	string s = numstr(lower,0) + "&#8211;";
+
+	if (upper >= limit) {
+		s += over;
+	}
+	else {
+		s += numstr(upper,0);
+	}
+	return (s);
+};
+
+/*
+ * A row of the layer table.
+ */
+string dcp_layer::HTMLRow(char category) {
 	double upper, lower;
 
 	// Work out the normal values for 5%, 10% or 20%.
 	// These look backwards since upper for all the
 	// strengths, is lowest DN.
-	switch (owner->owner->category) {
-		case DCPSet::A:
+	switch (category) {
+		case 'A':
 			upper = range(-1.6449);
 			lower = range(+1.6449);
 			break;
-		case DCPSet::B:
+		case 'B':
 			upper = range(-1.2816);
 			lower = range(+1.2816);
 			break;
-		case DCPSet::C:
+		case 'C':
 			upper = range(-0.8416);
 			lower = range(+0.8416);
 			break;
 		default:
 			upper = lower = 0.0;
 	}
-	outnum(out,3,0,top()) << "-";
-	outnum(out,3,0,bottom) << "  ";
-	outnum(out,7,2,mean()) << "    ";
-	outnum(out,7,2,stddev()) << "    ";
-	outnum(out,4,0,CBR(mean())) << "   ";
-	outnum(out,4,0,CBR(lower)) << "-";
-	if (CBR(upper) >= 999.5) {
-		out << ">1000 ";
-	}
-	else {
-		outnum(out,4,0,CBR(upper)) << "  ";
-	}
-	outnum(out,5,0,UCS(mean())) << "  ";
-	outnum(out,5,0,UCS(lower)) << "-";
-	if (UCS(upper) >= 99999.5) {
-		out << " >1E5 ";
-	}
-	else {
-		outnum(out,5,0,UCS(upper)) << " ";
-	}
-	outnum(out,5,0,EMod(mean())) << " ";
-	outnum(out,5,0,EMod(lower)) << "-";
-	if (EMod(upper) >= 99999.5) {
-		out << " >1E5 ";
-	}
-	else {
-		outnum(out,5,0,EMod(upper)) << " ";
-	}
-};
-
-/*
- * Output avgDN vs depth for plotting.  Do it twice to make a step.
- */
-void DCPLayer::GNUPlotDN(ostream & out) {
-	outnum(out,7,2,mean()) << '\t';
-	outnum(out,3,0,top()) << endl;
-	outnum(out,7,2,mean()) << '\t';
-	outnum(out,3,0,bottom) << endl;
+	return ("<tr>"
+		+ htmlcell(numstr(top(),0) + "&#8211;" + numstr(bottom,0))
+		+ htmlcell(numstr(mean(),2))
+		+ htmlcell(numstr(stddev(),2))
+		+ htmlcell(numstr(CBR(mean()),0))
+		+ htmlcell(rangestr(CBR(lower),CBR(upper),999.5,"&gt;1000"))
+		+ htmlcell(numstr(UCS(mean()),0))
+		+ htmlcell(rangestr(UCS(lower),UCS(upper),99999.5,"&gt;1E5"))
+		+ htmlcell(numstr(EMod(mean()),0))
+		+ htmlcell(rangestr(EMod(lower),EMod(upper),99999.5,"&gt;1E5"))
+		+ "</tr>\n");
 };
 
 /*
  * Simple constructor.
  */
-DCPLayerList::DCPLayerList(DCPTest * o) {
-	owner = o;
-	head = 0;
-};
-
-/*
- * Special constructor for the global standard and model layers.
- * The DCPSet pointer is used to ensure that a no default
- * constructor exists.
- */
-DCPLayerList::DCPLayerList(DCPSet *) {
-	owner = 0;
-	head = 0;
-};
-
-/*
- * Delete the entire list.
- */
-DCPLayerList::~DCPLayerList() {
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
-		}
-		delete head;
-	}
-	head = 0;
+dcp_layerlist::dcp_layerlist(dcp_test * o) {
+	test = o;
 };
 
 /*
  * Count the number of layers.
  */
-int DCPLayerList::Layers() {
+int dcp_layerlist::Layers() {
 	int layers;
-	DCPLayer * temp;
+	dcp_layer * temp;
 
 	layers = 0;
-	for (temp = head; temp != 0; temp = temp->next) {
+	for (temp = first; temp != 0; temp = temp->next) {
 		layers++;
 	}
 	return (layers);
 };
 
 /*
- * Load standard layer depths from owner's DCPSet.
- */
-void DCPLayerList::LoadStandard() {
-	DCPLayer * temp, * stand;
-
-	if (owner == 0 || owner->owner == 0 || owner->owner->standard->head == 0) {
-		err << "Somehow the standard depths didn't load... " << endl;
-		exit(EXIT_FAILURE);
-	}
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
-		}
-		delete head;
-	}
-	head = 0;
-	temp = 0;
-	for (stand = owner->owner->standard->head; stand != 0; stand = stand->next) {
-		temp = AddLayer(stand->bottom, DCPLayer::standard);
-	}
-	if (temp == 0 || temp->bottom < STD_DEPTH) {
-		err << "The layers must go all the way down to " << STD_DEPTH << endl;
-		exit(EXIT_FAILURE);
-	}
-};
-
-/*
  * Make a first cut at finding redefined layers.  These are massaged
  * later into a real layer list.
  */
-void DCPLayerList::LoadRedefined() {
+void dcp_layerlist::LoadRedefined() {
 #if defined(CLASSIC_DCP)
-	DCPPoint * point;
+	dcp_point * point;
 	double tD1, tA1, tA2, td1, dS1, tD, tA, td, dS, I;
 
 	// The following tries to find layers by looking for changes in
@@ -821,7 +717,7 @@ void DCPLayerList::LoadRedefined() {
 	// these shouldn't be included in normal layers.
 	//
 	// Set up the slope variables.
-	point = owner->head->next;
+	point = test->first->next;
 	tD1 = (point->depth + point->prev->depth)/2;
 	td1 = point->penetration();
 	tA1 = point->prev->nDSN();
@@ -832,29 +728,29 @@ void DCPLayerList::LoadRedefined() {
 	else {
 		dS1 = 0.0;
 	}
-	for (point = point->next; point->depth < STD_DEPTH; point = point->next) {
-		if (point->source == DCPPoint::faked) {
+	for (point = point->next; point->depth < DCP_DEPTH; point = point->next) {
+		if (point->source == dcp_point::faked) {
 			// work back to the last measured point.
-			while (point->prev->source != DCPPoint::measured) {
+			while (point->prev->source != dcp_point::measured) {
 				point = point->prev;
 			}
 			// we stopped at this depth to drill through a layer.
-			AddLayer(point->prev->depth, DCPLayer::stopped);
-			while (point->depth < STD_DEPTH && point->source != DCPPoint::measured) {
+			AddLayer(point->prev->depth, dcp_layer::stopped);
+			while (point->depth < DCP_DEPTH && point->source != dcp_point::measured) {
 				point = point->next;
 			}
 			// Make sure we aren't the last point.
-			if (point->depth == STD_DEPTH)  {
+			if (point->depth == DCP_DEPTH)  {
 				point = point->prev;
 			}
 			else {
 				// Work back to the last fake point.
-				while (point->prev->source != DCPPoint::faked) {
+				while (point->prev->source != dcp_point::faked) {
 					point = point->prev;
 				}
 				// We started measuring again at this depth.
 				// Reset our slope varaibles.
-				AddLayer(point->prev->depth, DCPLayer::faked);
+				AddLayer(point->prev->depth, dcp_layer::faked);
 				tD1 = (point->depth + point->prev->depth)/2;
 				td1 = point->penetration();
 				tA1 = point->prev->nDSN();
@@ -874,7 +770,7 @@ void DCPLayerList::LoadRedefined() {
 				I =(tD*dS1 - tD1*dS)/(dS1-dS);
 				if (I > tD1 && I < tD) {
 					// We changed slope, so add a layer.
-					AddLayer(I, DCPLayer::redefined);
+					AddLayer(I, dcp_layer::redefined);
 				}
 			}
 			tA1 = tA2, tA2 = tA, dS1 = dS, tD1=tD, td1 = td;
@@ -882,14 +778,14 @@ void DCPLayerList::LoadRedefined() {
 	}
 	// Add the last layer.  Use the previous point, since the
 	// one at 800 mm is normally extrapolated.
-	if (point->prev->source == DCPPoint::faked) {
-		AddLayer(STD_DEPTH, DCPLayer::faked);
+	if (point->prev->source == dcp_point::faked) {
+		AddLayer(DCP_DEPTH, dcp_layer::faked);
 	}
 	else {
-		AddLayer(STD_DEPTH, DCPLayer::stopped);
+		AddLayer(DCP_DEPTH, dcp_layer::stopped);
 	}
 #else
-	DCPPoint * point;
+	dcp_point * point;
 	int points;
 	double top;
 
@@ -898,41 +794,41 @@ void DCPLayerList::LoadRedefined() {
 	// However, our special processing for faked layers still has to
 	// be done, since these shouldn't be included in normal layers.
 	points = 0;
-	point = owner->head;
+	point = test->first;
 	top = point->depth;
-	for (point = point->next; point->depth < STD_DEPTH; point = point->next) {
-		if (point->source == DCPPoint::extrapolated) {
+	for (point = point->next; point->depth < DCP_DEPTH; point = point->next) {
+		if (point->source == dcp_point::extrapolated) {
 			point = point->prev;
 			delete point->next;
 		}
-		else if (point->source == DCPPoint::faked) {
+		else if (point->source == dcp_point::faked) {
 			// we stopped at this depth to drill through a layer.
-			AddLayer(point->prev->depth, DCPLayer::stopped);
-			while (point->next != 0 && point->next->source == DCPPoint::faked) {
+			AddLayer(point->prev->depth, dcp_layer::stopped);
+			while (point->next != 0 && point->next->source == dcp_point::faked) {
 				point = point->next;
 			}
-			if (point->next == 0 || point->next->depth >= STD_DEPTH) {
+			if (point->next == 0 || point->next->depth >= DCP_DEPTH) {
 				break;
 			}
-			AddLayer(point->depth, DCPLayer::faked);
+			AddLayer(point->depth, dcp_layer::faked);
 			points = 0;
 			top = point->depth;
 		}
 		else {
 			points++;
 			if (points > 4 && (point->depth-top) > 20.0) {
-				AddLayer(point->depth, DCPLayer::redefined);
+				AddLayer(point->depth, dcp_layer::redefined);
 				points = 0;
 				top = point->depth;
 			}
 		}
 	}
 	// Add the last layer.
-	if (point->prev->source == DCPPoint::faked) {
-		AddLayer(STD_DEPTH, DCPLayer::faked);
+	if (point->prev->source == dcp_point::faked) {
+		AddLayer(DCP_DEPTH, dcp_layer::faked);
 	}
 	else {
-		AddLayer(STD_DEPTH, DCPLayer::stopped);
+		AddLayer(DCP_DEPTH, dcp_layer::stopped);
 	}
 #endif
 };
@@ -940,20 +836,19 @@ void DCPLayerList::LoadRedefined() {
 /*
  * Convienience function to add a new layer into the list.
  */
-DCPLayer * DCPLayerList::AddLayer(double b, DCPLayer::type s) {
-	DCPLayer * temp;
+dcp_layer * dcp_layerlist::AddLayer(double b, dcp_layer::type s) {
+	dcp_layer * temp;
 
-	if (head == 0) {
-		head = new DCPLayer(owner, 0, b, s);
-		temp = head;
+	if (first == 0) {
+		temp = new dcp_layer(this, 0, b, s);
 	}
 	else {
-		temp = head;
+		temp = first;
 		while (temp->next != 0 && b > temp->bottom) {
 			temp = temp->next;
 		}
 		if (b != temp->bottom) {
-			temp = new DCPLayer(owner, temp, b, s);
+			temp = new dcp_layer(this, temp, b, s);
 		}
 		else {
 			temp->source = s;
@@ -965,35 +860,26 @@ DCPLayer * DCPLayerList::AddLayer(double b, DCPLayer::type s) {
 /*
  * Convienience function to remove a layer from the list.
  */
-DCPLayer * DCPLayerList::RemoveLayer(double b) {
-	DCPLayer * temp;
+dcp_layer * dcp_layerlist::RemoveLayer(double b) {
+	dcp_layer * temp;
 
-	if (head == 0) {
-		err << "Attempt to remove layer from empty list... " << endl;
-		exit(EXIT_FAILURE);
+	if (first == 0) {
+		throw runtime_error("Attempt to remove layer from empty list");
 	}
-	temp = head;
+	temp = first;
 	while (temp != 0 && b > temp->bottom) {
 		temp = temp->next;
 	}
-	if (temp == 0 || temp->next == 0 || temp->bottom >= STD_DEPTH) {
-		err << "Attempting to remove last layer... " << endl;
-		exit(EXIT_FAILURE);
+	if (temp == 0 || temp->next == 0 || temp->bottom >= DCP_DEPTH) {
+		throw runtime_error("Attempting to remove last layer");
 	}
 	// Try to make the source type good.
-	if (temp->source != DCPLayer::faked && temp->next->source == DCPLayer::faked) {
-		temp->next->source = DCPLayer::redefined;
+	if (temp->source != dcp_layer::faked && temp->next->source == dcp_layer::faked) {
+		temp->next->source = dcp_layer::redefined;
 	}
-	if (temp == head) {
-		head = temp->next;
-		delete temp;
-		temp = head;
-	}
-	else {
-		temp = temp->prev;
-		delete temp->next;
-		temp = temp->next;
-	}
+	dcp_layer * below = temp->next;
+	delete temp;
+	temp = below;
 	temp->Calculate();
 	return (temp);
 };
@@ -1003,16 +889,16 @@ DCPLayer * DCPLayerList::RemoveLayer(double b) {
  * two layers in the set have the closest slope.  Return a pointer
  * to the second, but top() should be used when removing layers.
  */
-DCPLayer * DCPLayerList::Closest(double t_lim) {
+dcp_layer * dcp_layerlist::Closest(double t_lim) {
 	double t, tt;
-	DCPLayer * temp, * close;
+	dcp_layer * temp, * close;
 
 	t = t_lim;
 	close = 0;
-	for (temp = head->next; temp != 0; temp = temp->next) {
+	for (temp = first->next; temp != 0; temp = temp->next) {
 		tt = temp->t();
-		if (temp->prev->source == DCPLayer::faked ||
-								temp->source == DCPLayer::faked) {
+		if (temp->prev->source == dcp_layer::faked ||
+								temp->source == dcp_layer::faked) {
 			// Penalize matching of fake layers.
 			if (tt < (t/2)) {
 				close = temp, t = tt;
@@ -1028,102 +914,12 @@ DCPLayer * DCPLayerList::Closest(double t_lim) {
 };
 
 /*
- * Read a list of layer depths from the stream and create a list of layers.
- */
-void DCPLayerList::ReadFile(istream & in) {
-	char * buf, * p;
-	double bottom;
-	DCPLayer * temp;
-
-	// Copy the next input line into a string we can parse.
-	buf = copystream(in);
-	if (strlen(buf) == 0) {
-		err << "The list of layer depths cannot be empty... " << endl;
-		exit(EXIT_FAILURE);
-	}
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
-		}
-		delete head;
-	}
-	head = 0;
-	p = buf;
-	p = strtok(p, " ");
-	temp = 0;
-	while (p != NULL) {
-		bottom = atof(p);
-		if (bottom <= 0) {
-			err << "The layer cannot but be below the surface... "
-				 << bottom << endl;
-			exit(EXIT_FAILURE);
-		}
-		if (temp != 0 && bottom <= temp->bottom)
-		{	err << "Let's not have negative layer thicknesses... "
-				 << temp->bottom << " " << bottom << endl;
-			exit(EXIT_FAILURE);
-		}
-		temp = AddLayer(bottom, DCPLayer::standard);
-		p = strtok(NULL, " ");
-	}
-	if (temp == 0) {
-		err << "The list of layer depths cannot be empty... " << endl;
-		exit(EXIT_FAILURE);
-	}
-	if (temp->bottom != STD_DEPTH) {
-		err << "The layers must go all the way down to " << STD_DEPTH << " mm "
-			 << temp->bottom << endl;
-		exit(EXIT_FAILURE);
-	}
-
-	delete [] buf;
-};
-
-/*
- * Read the layer strengths from the stream and add to the list.
- */
-void DCPLayerList::ReadModel(istream & in) {
-	char * buf, * p;
-	double DN;
-	DCPLayer * temp;
-
-	// Copy the next input line into a string we can parse.
-	buf = copystream(in);
-	if (strlen(buf) == 0) {
-		err << "The list of layer strengths cannot be empty..." << endl;
-		exit(EXIT_FAILURE);
-	}
-	temp = head;
-	p = buf;
-	p = strtok(p, " ");
-	while (temp != 0 && p != NULL) {
-		DN = atof(p);
-		if (DN <= 0) {
-			err << "Pavement layers are generally stronger than nothing... "
-				 << temp->bottom << " " << DN << endl;
-			exit(EXIT_FAILURE);
-		}
-		temp->lamba = log10(DN);
-		temp->zeta = 0.0;
-		temp->source = DCPLayer::model;
-		temp = temp->next;
-		p = strtok(NULL, " ");
-	}
-	if (temp != 0 || p != NULL) {
-		err << "The number of strengths does not match the number of layers..." << endl;
-		exit(EXIT_FAILURE);
-	}
-
-	delete [] buf;
-};
-
-/*
  * Rip through the layers, calculating them.
  */
-void DCPLayerList::Calculate() {
-	DCPLayer * temp;
+void dcp_layerlist::Calculate() {
+	dcp_layer * temp;
 
-	for (temp = head; temp != 0; temp = temp->next) {
+	for (temp = first; temp != 0; temp = temp->next) {
 		temp->Calculate();
 	}
 };
@@ -1132,14 +928,16 @@ void DCPLayerList::Calculate() {
  * A simple function to remove all layers less than 15 mm
  * in thickness or with less than three points.
  */
-void DCPLayerList::Consolidate() {
-	DCPLayer * temp;
+void dcp_layerlist::Consolidate() {
+	dcp_layer * temp;
 
-	for (temp = head; temp != 0 && temp->next != 0; temp = temp->next) {
-		// Merge faked layers.
-		if (temp->source == DCPLayer::faked &&
-							temp->next->source == DCPLayer::faked) {
-			RemoveLayer(temp->bottom);
+	temp = first;
+	while (temp != 0 && temp->next != 0) {
+		// Merge faked layers.  This deletes temp and gives us the layer
+		// below, which we look at again in case the next is also faked.
+		if (temp->source == dcp_layer::faked &&
+							temp->next->source == dcp_layer::faked) {
+			temp = RemoveLayer(temp->bottom);
 			continue;
 		}
 		temp->Nudge();
@@ -1148,10 +946,10 @@ void DCPLayerList::Consolidate() {
 			if (temp->prev == 0) {
 				temp = RemoveLayer(temp->bottom);
 			}
-			else if (temp->next->source == DCPLayer::faked) {
+			else if (temp->next->source == dcp_layer::faked) {
 				temp = RemoveLayer(temp->top());
 			}
-			else if (temp->prev->source == DCPLayer::faked) {
+			else if (temp->prev->source == dcp_layer::faked) {
 				temp = RemoveLayer(temp->bottom);
 			}
 			else {
@@ -1163,177 +961,155 @@ void DCPLayerList::Consolidate() {
 				}
 			}
 		}
+		temp = temp->next;
 	}
 };
 
 /*
- * Dump the layer structures for debugging.
+ * The rows of a table of layer properties.
  */
-void DCPLayerList::Dump(ostream & out) {
-	DCPLayer * temp;
+string dcp_layerlist::HTMLRows(char category) {
+	dcp_layer * temp;
+	string s;
 
-	out << "Layer List:" << endl;
-	if (head == 0) {
-		out << "Null head" << endl;
+	for (temp = first; temp != 0; temp = temp->next) {
+		s += temp->HTMLRow(category);
 	}
-	else {
-		for (temp = head; temp != 0; temp = temp->next) {
-			temp->Dump(out);
-		}
-	}
+	return (s);
 };
 
 /*
- * A small helper function which outputs a GNUPlot fragment which
- * locates a label.  XXX: pos is managed by this function, which
- * decreases it so that lines move down the plot.
+ * Draw the avgDN vs depth, as steps.
  */
-ostream & outpos(ostream & out, double & pos) {
-	 out << " at screen 0.5*width,";
-	 outnum(out,4,2,pos) << "*height center ";
-	 pos -= 0.01;
-	 return (out);
-};
+string dcp_layerlist::SVGDN() {
+	dcp_layer * temp;
+	SVGPath path(true);
 
-/*
- * Write a GNUPlot fragment which produces a table of layer properties.
- */
-void DCPLayerList::GNUPlotTable(ostream & out, double pos) {
-	const char * range;
-	DCPLayer * temp;
-
-	switch (owner->owner->category) {
-		case DCPSet::A:
-			range = " 5% - 95%";
-			break;
-		case DCPSet::B:
-			range = "10% - 90%";
-			break;
-		case DCPSet::C:
-			range = "20% - 80%";
-			break;
-		default:
-			range = "         ";
+	for (temp = first; temp != 0; temp = temp->next) {
+		path.Step(temp->mean(),temp->top());
+		path.Step(temp->mean(),temp->bottom);
 	}
-	out << "set label 'From-To    Avg.DN    Std.Dev.   CBR     Range     UCS      Range    E-Mod     Range'";
-	outpos(out,pos) << "font 'Courier-Bold,16'" << endl;
-	out << "set label ' (mm)    (mm/blow)  (mm/blow)   (%)   " << range << "  (kPa)   " << range << "  (MPa)  " << range << "'";
-	outpos(out,pos) << "font 'Courier-Bold,16'" << endl;
-
-	for (temp = head; temp != 0; temp = temp->next) {
-		out << "set label '";
-		temp->GNUPlotTable(out);
-		out << "'";
-		outpos(out,pos) << "font 'Courier,16'" << endl;
-	}
-	out << endl;
-};
-
-/*
- * Write the avgDN vs depth for plotting.
- */
-void DCPLayerList::GNUPlotDN(ostream & out) {
-	DCPLayer * temp;
-
-	for (temp = head; temp != 0; temp = temp->next) {
-		temp->GNUPlotDN(out);
-	}
-	out << "e" << endl;
+	return (path.d);
 };
 
 /*
  * Basic constructor for a list of measurements.
  */
-DCPTest::DCPTest(DCPSet * o, DCPTest *p) {
-	owner = o;
-	prev = p, next = 0;
-	if (prev != 0) {
-		if (prev->next != 0) {
-			next = prev->next;
-			next->prev = this;
-		}
-		prev->next = this;
-	}
-	head = data = 0;
+dcp_test::dcp_test() {
+	data = 0;
 
-	distance = 0.0;
-	position = 0;
-	date = 0;
-	blows = 0;
-	standard = redefined = 0;
-	standard = new DCPLayerList(this);
-	redefined = new DCPLayerList(this);
+	zero = 0.0;
+	step = 5.0;									// Until we are told otherwise.
+	standard = redefined = design = 0;
+	standard = new dcp_layerlist(this);
+	redefined = new dcp_layerlist(this);
+	design = new dcp_layerlist(this);
 
 	DSN800 = 0.0;
 	B = -101;									// -101 is a magic value, since 0 is valid.
 	A = 0.0;
 	sA = 0.0;
-
-	standard->LoadStandard();
 };
 
 /*
  * Basic destructor for a list of measurements.
  */
-DCPTest::~DCPTest() {
-	if (prev != 0) {
-		prev->next = next;
-	}
-	if (next != 0) {
-		next->prev = prev;
-	}
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
-		}
-		delete head;
-	}
-	head = 0;
+dcp_test::~dcp_test() {
 	data = 0;
-	if (position != 0) {
-		delete [] position;
-	}
-	if (date != 0) {
-		delete [] date;
-	}
 	if (standard != 0) {
 		delete standard;
 	}
 	if (redefined != 0) {
 		delete redefined;
 	}
+	if (design != 0) {
+		delete design;
+	}
+};
+
+/*
+ * Add a reading to the end of the list.  The first reading is the zero
+ * for the rest.  A negative number of blows implies that the DCP had to
+ * be restarted at this reading, so we add points to fake a layer of the
+ * given strength down to it.
+ */
+void dcp_test::Reading(double blows, double reading) {
+	if (!isfinite(blows) || !isfinite(reading)) {
+		throw invalid_argument("The DCP readings must be numbers!");
+	}
+	if (first == 0) {
+		zero = reading;
+		data = new dcp_point(this, 0, 0.0, 0.0, dcp_point::faked);
+		return;
+	}
+	reading -= zero;
+	if (reading < data->depth) {
+		throw invalid_argument("Let's not have the DCP go upwards!");
+	}
+	if (blows > 0.0) {
+		step = blows;
+		data = new dcp_point(this, data,
+				data->blows+blows, reading, dcp_point::measured);
+	}
+	else if (blows < 0.0) {
+		data = new dcp_point(this, data,
+				data->blows+step, reading, dcp_point::faked);
+		InsertLayer(-blows);
+	}
+	else {
+		throw invalid_argument("We need to know how many times you hit it!");
+	}
+};
+
+/*
+ * Extrapolate until we reach DCP_DEPTH, using the last penetration rate.
+ */
+void dcp_test::Finish() {
+	double fake;
+
+	if (first == 0 || first->next == 0) {
+		throw invalid_argument("There are no DCP readings!");
+	}
+	while (data->next != 0) {
+		data = data->next;
+	}
+	if (data->depth < DCP_DEPTH) {
+		fake = data->DN();
+		if (fake <= 0.0) {
+			throw invalid_argument("We can't extrapolate to infinity!");
+		}
+		data = new dcp_point(this, data,
+				data->blows+step, DCP_DEPTH, dcp_point::faked);
+		InsertLayer(fake);
+	}
 };
 
 /*
  * Inserts a layer of strength before the last item in the list.
  */
-void DCPTest::InsertLayer(double strength) {
+void dcp_test::InsertLayer(double strength) {
 	double depth;
 
-	if (head == 0) {
-		err << "Something went wrong trying to insert a layer... "
-			 << owner->road << " " << distance << endl;
-		exit(EXIT_FAILURE);
+	if (first == 0) {
+		throw runtime_error("Something went wrong trying to insert a layer");
 	}
 	if (data == 0) {
-		data = head;
+		data = first;
 	}
 	while (data->next != 0) {
 		data = data->next;
 	}
-	if (data->source != DCPPoint::faked) {
-		err << "Something went wrong trying to insert a layer... "
-			 << owner->road << " " << distance << endl;
-		exit(EXIT_FAILURE);
+	if (data->source != dcp_point::faked) {
+		throw runtime_error("Something went wrong trying to insert a layer");
 	}
 
 	// Calculate the faked blow count.
 	data->blows = data->prev->blows + data->penetration()/strength;
 	// Loop through adding faked measurements.
 	depth = data->depth;
-	while ((depth -= strength*blows) > data->prev->depth) {
-		data = new DCPPoint(this, data->prev,
-					data->blows-blows, depth, DCPPoint::faked);
+	while ((depth -= strength*step) > data->prev->depth) {
+		data = new dcp_point(this, data->prev,
+					data->blows-step, depth, dcp_point::faked);
 	}
 	// Restore our data pointer back to the last reading.
 	while (data->next != 0) {
@@ -1345,20 +1121,19 @@ void DCPTest::InsertLayer(double strength) {
  * Extrapolates the number of blows to the given depth, and convenietly
  * leaves data pointing to the measurement at or before that depth.
  */
-double DCPTest::ExtrapolatePoint(double depth) {
-	if (head == 0 || head->next == 0) {
-		err << "Something went wrong trying to extrapolate a point..." << endl;
-		exit(EXIT_FAILURE);
+double dcp_test::ExtrapolatePoint(double depth) {
+	if (first == 0 || first->next == 0) {
+		throw runtime_error("Something went wrong trying to extrapolate a point");
 	}
 	// A simple optimization to get a good starting data pointer.
 	if (data == 0) {
-		data = head;
+		data = first;
 	}
 	if (data->depth >= depth && data->prev != 0) {
 		data = data->prev;
 	}
 	if (data->depth >= depth) {
-		data = head;
+		data = first;
 	}
 	while (data->next != 0 && data->depth < depth) {
 		data = data->next;
@@ -1376,7 +1151,7 @@ double DCPTest::ExtrapolatePoint(double depth) {
 /*
  * Insert an extrapolated data point at a certain depth.
  */
-double DCPTest::InsertExtrapolatedPoint(double depth) {
+double dcp_test::InsertExtrapolatedPoint(double depth) {
 	double blows;
 
 	// Conviently leaves data pointing where we want it...
@@ -1384,7 +1159,7 @@ double DCPTest::InsertExtrapolatedPoint(double depth) {
 
 	// We need to extrapolate this point...
 	if (data->depth != depth) {
-		data = new DCPPoint(this, data, blows, depth, DCPPoint::extrapolated);
+		data = new dcp_point(this, data, blows, depth, dcp_point::extrapolated);
 	}
 	return (blows);
 };
@@ -1400,35 +1175,38 @@ double DCPTest::InsertExtrapolatedPoint(double depth) {
  * increments, although the increment width is adjusted slightly for
  * segments which aren't multiples of 1 mm.
  */
-void DCPTest::CalcSPBC() {
-	double d, dA, dD, dd;
-	DCPPoint * point;
+void dcp_test::CalcSPBC() {
+	double dA, dD, dd;
+	int i, n;
+	dcp_point * point;
 
-	if (head == 0) {
-		err << "CalcSPBC called for an empty measurement list..." << endl;
-		exit(EXIT_FAILURE);
+	if (first == 0) {
+		throw runtime_error("CalcSPBC called for an empty measurement list");
 	}
 	if (DSN800 == 0.0) {
-		DSN800 = InsertExtrapolatedPoint(STD_DEPTH);
+		DSN800 = InsertExtrapolatedPoint(DCP_DEPTH);
 	}
-	point = head;
+	point = first;
 	A = 0.0;
 	sA = 0.0;
-	// XXX: We actually rely on having a point at STD_DEPTH otherwise
+	// XXX: We actually rely on having a point at DCP_DEPTH otherwise
 	// the number is wrong...
-	while (point->next != 0  && point->depth < STD_DEPTH) {
+	while (point->next != 0  && point->depth < DCP_DEPTH) {
 		// The penetration after this measurement.
 		dD = point->next->penetration();
 		if (dD > 0) {
 			// Divide the penetration into approximately 1 mm increments, but so
 			// that we have an integer number of increments in dD.
-			dd = (floor(dD) > 0 ? dD/floor(dD) : dD);
+			n = (dD >= 1.0 ? static_cast<int>(floor(dD)) : 1);
+			dd = dD/n;
 			// The area under the measured data.  Needs DSN and therefore DSN800.
 			dA = dD*(point->DSN() + point->next->DSN())/2.0;
 			// The area under the SPBC.
 			dA += dd*(SPBC(B,point->depth) + SPBC(B,point->next->depth))/2.0;
-			for(d = point->depth; d <= point->next->depth; d += dd) {
-				dA -= dd*SPBC(B,d);
+			// Count the increments, since adding dd to a depth can
+			// step past the last one.
+			for (i = 0; i <= n; i++) {
+				dA -= dd*SPBC(B,point->depth+i*dd);
 			}
 			A += fabs(dA);
 			sA += dA;
@@ -1440,7 +1218,7 @@ void DCPTest::CalcSPBC() {
 /*
  * Use a simple Newton-Rapson algorithm to minimise A.
  */
-void DCPTest::FitSPBC() {
+void dcp_test::FitSPBC() {
 	double pB, pA, tB;
 
 	// If B is uninitialised, start from the 0 and 45.
@@ -1466,128 +1244,18 @@ void DCPTest::FitSPBC() {
 };
 
 /*
- * Read a set of DCP measurements from a line in the data file.
- */
-void DCPTest::ReadFile(istream & in) {
-	char * buf, * p;
-	double reading, zero, fake;
-
-	buf = copystream(in);
-	if (strlen(buf) == 0) {
-		err << "There is no DCP record to read... "
-			 << owner->road << endl;
-		exit(EXIT_FAILURE);
-	}
-	else {
-		distance = atof(strtok(buf," "));
-	}
-	if ((p = strtok(NULL, " ")) == NULL) {
-		err << "We're short of a lateral position... "
-			 << owner->road << " " << distance << endl;
-		exit(EXIT_FAILURE);
-	}
-	else {
-		position = new char[strlen(p) + 1];
-		strcpy(position, p);
-	}
-	if ((p = strtok(NULL, " ")) == NULL) {
-		err << "We're short a date... "
-			 << owner->road << " " << distance << endl;
-		exit(EXIT_FAILURE);
-	}
-	else {
-		date = new char[strlen(p) + 1];
-		strcpy(date, p);
-	}
-	if ((p = strtok(NULL, " ")) == NULL) {
-		err << "We need to know how many times you hit it... "
-			 << owner->road << " " << distance << endl;
-		exit(EXIT_FAILURE);
-	}
-	else {
-		blows = atoi(p);
-	}
-	if ((p = strtok(NULL, " ")) == NULL) {
-		err << "We need to know where you started... "
-			 << owner->road << " " << distance << endl;
-		exit(EXIT_FAILURE);
-	}
-	else {
-		zero = atof(p);
-	}
-
-	fake = 0.0;
-	reading = 0.0;
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
-		}
-		delete head;
-	}
-	head = new DCPPoint(this, 0, 0.0, 0.0, DCPPoint::faked);
-	data = head;
-	while ((p = strtok(NULL, " ")) != NULL) {
-		reading = atof(p);
-		if (reading < 0) {
-			// A negative value implies that the DCP had to be
-			// restarted.  We save this value and later add a points
-			// to fake a layer of the given strengh.
-			fake = -reading;
-		}
-		else {
-			reading = reading - zero;
-			if (reading < data->depth) {
-				err << "Let's not have the DCP go upwards... "
-					 << owner->road << " " << distance << " "
-					 << position << " " << (reading+zero) << endl;
-				exit(EXIT_FAILURE);
-			}
-			else {
-				data = new DCPPoint(this, data,
-						data->blows+blows, reading, DCPPoint::measured);
-				// Insert the faked layer.
-				if (fake > 0.0) {
-					data->source = DCPPoint::faked;
-					InsertLayer(fake);
-					fake = 0.0;
-				}
-			}
-		}
-	}
-	// Extrapolate until we reach STD_DEPTH, unless a fake layer
-	// was supplied.
-	if (data->depth < STD_DEPTH) {
-		if (fake == 0.0) {
-			fake = data->DN();
-		}
-		if (fake == 0.0) {
-			err << "We can't extrapolate to infinity... "
-				 << owner->road << " " << distance << " "
-				 << position << " " << (reading+zero) << endl;
-			exit(EXIT_FAILURE);
-		}
-		data = new DCPPoint(this, data,
-					data->blows+blows, STD_DEPTH, DCPPoint::faked);
-		InsertLayer(fake);
-	}
-
-	delete [] buf;
-};
-
-/*
  * Perform the calculations for the entire list of measuremets.
  */
-void DCPTest::Calculate() {
-	DCPLayer * close;
+void dcp_test::Calculate() {
+	dcp_layer * close;
 	double t;
 
-	if (head == 0 || head->next == 0) {
-		err << "Calculate() called without any data!" << endl;
-		exit(EXIT_FAILURE);
+	if (first == 0 || first->next == 0) {
+		throw runtime_error("Calculate() called without any data!");
 	}
 
 	// Since we now know that it is valid now.
-	DSN800 = InsertExtrapolatedPoint(STD_DEPTH);
+	DSN800 = InsertExtrapolatedPoint(DCP_DEPTH);
 
 	// This calculates B, sA and A for us.
 	FitSPBC();
@@ -1595,8 +1263,7 @@ void DCPTest::Calculate() {
 	// Do the standard layers first, since they're not going to change.
 	standard->Calculate();
 	if (standard->Layers() > 6) {
-		err << "More than 6 standard layers?  Come on, get real... " << endl;
-		exit(EXIT_FAILURE);
+		throw runtime_error("More than 6 standard layers?  Come on, get real");
 	}
 
 	// Make a stab at finding redefined layers.
@@ -1622,6 +1289,11 @@ void DCPTest::Calculate() {
 	while (redefined->Layers() > MaxLayers || close != 0) {
 		// Still no joy.  Lower our standards.
 		while (close == 0) {
+			// Any two layers are closer than an infinite limit, so
+			// this must find something to join.
+			if (std::isinf(t)) {
+				throw runtime_error("Unable to reduce the number of DCP layers");
+			}
 			t *= 2;
 			close = redefined->Closest(t);
 		}
@@ -1633,783 +1305,429 @@ void DCPTest::Calculate() {
 	redefined->Consolidate();
 	redefined->Calculate();
 #endif
+
+	// These are last so that they cannot change anything else.
+	design->Calculate();
 };
 
 /*
- * Dump a list of measurements for debugging.
+ * Draw the DN vs depth, as steps.
  */
-void DCPTest::Dump(ostream & out) {
-	out << "DCPTest:" << endl;
-	outnum(out,8,3,distance) << '\t';
-	out << position << '\t' << date << '\t';
-	outnum(out,8,0,blows) << '\t';
-	outnum(out,8,3,DSN800) << '\t';
-	outnum(out,8,3,B) << '\t';
-	outnum(out,8,3,sA) << '\t';
-	outnum(out,8,3,A) << endl;
+string dcp_test::SVGDN() {
+	dcp_point * temp;
+	SVGPath path(true);
 
-	out << "DCP Test data:" << endl;
-	if (head == 0) {
-		out << "Null head" << endl;
-	}
-	else {
-		for (data = head; data != 0; data = data->next) {
-			data->Dump(out);
+	for (temp = first; temp != 0 && temp->depth <= DCP_DEPTH; temp = temp->next) {
+		// The first point, and any which didn't move, have no DN.
+		if (temp->DN() > 0.0) {
+			if (!path.pen) {
+				path.Point(temp->DN(),temp->prev->depth);
+			}
+			path.Step(temp->DN(),temp->depth);
 		}
 	}
-	standard->Dump(out);
-	redefined->Dump(out);
+	return (path.d);
 };
 
 /*
- * Write the normailsed DSN vs depth for plotting.
+ * Draw the blows vs depth.  The line is broken every time the blows
+ * goes past a multiple of 100 to create the wrap around graphing effect.
  */
-void DCPTest::GNUPlotNormalized(ostream & out) {
-	DCPPoint * temp;
-	double d, dD, dd;
+string dcp_test::SVGBlows() {
+	dcp_point * temp;
+	double b, p;
+	SVGPath path(false);
 
-	temp = head;
-	while (temp->next != 0 && temp->depth < STD_DEPTH) {
-		outnum(out,8,3,temp->nDSN()) << '\t';
-		outnum(out,8,0,temp->depth) << endl;
-		dD = temp->next->penetration();
-		if (dD > 0) {
-			// Divide the penetration into approximately 1 mm increments, but so
-			// that we have an integer number of increments in dD.
-			dd = dD;
-			if (floor(dD) > 0) {
-				dd = dD/floor(dD);
-			}
-			for(d = temp->depth; d <= temp->next->depth; d += dd) {
-				outnum(out,8,3,100*ExtrapolatePoint(d)/DSN800 - SPBC(B,d)) << '\t';
-				outnum(out,8,0,d) << endl;
+	for (temp = first; temp != 0 && temp->depth <= DCP_DEPTH; temp = temp->next) {
+		b = fmod(temp->blows,100.0);
+		if (temp->prev != 0) {
+			p = fmod(temp->prev->blows,100.0);
+			if (b < p) {
+				path.Point(100+b,temp->depth);
+				path.Break();
+				path.Point(p-100,temp->prev->depth);
 			}
 		}
-		temp = temp->next;
+		path.Point(b,temp->depth);
 	}
-	out << "e" << endl;
+	return (path.d);
 };
 
 /*
- * Write the DN vs depth values for plotting.
+ * Draw the DSN vs depth.
  */
-void DCPTest::GNUPlotDN(ostream & out) {
-	for (data = head; data != 0 && data->depth <= STD_DEPTH; data = data->next) {
-		data->GNUPlotDN(out);
+string dcp_test::SVGDSN() {
+	dcp_point * temp;
+	SVGPath path(false);
+
+	for (temp = first; temp != 0 && temp->depth <= DCP_DEPTH; temp = temp->next) {
+		path.Point(temp->DSN(),temp->depth);
 	}
-	out << "e" << endl;
+	return (path.d);
 };
 
 /*
- * Write the blows vs depth values for plotting.
+ * Draw the standard pavement balance curve which was fitted to the test.
  */
-void DCPTest::GNUPlotBlows(ostream & out) {
-	for (data = head; data != 0 && data->depth <= STD_DEPTH; data = data->next) {
-		data->GNUPlotBlows(out);
+string dcp_test::SVGSPBC() {
+	SVGPath path(false);
+
+	for (int depth = 0; depth <= DCP_DEPTH; depth += 25) {
+		path.Point(SPBC(B,depth),depth);
 	}
-	out << "e" << endl;
+	return (path.d);
 };
 
 /*
- * Write the DSN vs depth values for plotting.
+ * The style for a plot which is on its own.
  */
-void DCPTest::GNUPlotDSN(ostream & out) {
-	for (data = head; data != 0 && data->depth <= STD_DEPTH; data = data->next) {
-		data->GNUPlotDSN(out);
-	}
-	out << "e" << endl;
+static string svgstyle(bool style) {
+	return (style ? svgfill(DCP_SVG_STYLE,
+			sizeof(DCP_SVG_STYLE)/sizeof(DCP_SVG_STYLE[0]),0,0) : string());
 };
 
 /*
- * Write a GNUPlot file, which we then run through a stripped
- * down version of GNUPlot, to make an encapsulated postscript
- * file.  This file can be sent directly to a posscript printer,
- * or viewed in GSView.
- *
- * See http://www.gnuplot.org/ for details on GNUPlot.
+ * Make an SVG image of the balance curve, with the standard pavement
+ * balance curve which was fitted to it, and what that says about the
+ * pavement.
  */
-void DCPTest::GNUPlot(const char * output, int plotno) {
-	int i, j;
-	long oldflags;
-	char filename[200];
-	double Cm, structcap;
+string dcp_test::SVGBalance(bool style) {
+	const char * balance;
 
-	ostrstream & temp = * new ostrstream(filename, 200);
-	temp << output << "-" << plotno << ".plt";
-	temp.put('\0');
-	ofstream & out = * new ofstream(filename, ios::trunc);
-
-	out.flags(ios::fixed);
-	out << "reset" << endl
-		 << endl;
-
-	out << "set output '" << output << "-" << plotno << ".eps'" << endl;
-	out << "set term post eps enh \"Arial\" 12 " << endl
-		 << endl;
-
-	out << "SPBC(B,d) = (d/8)*(400*B + (100-B)**2)/(4*B*(d/8) + (100-B)**2)" << endl
-		 << endl;
-
-	// GNUPlot uses 5" by 3.5" as the default plot.
-	// For Letter: width:(8.5"-1.4")/5" height:(11"-1.4")/3.5"
-	out << "width=(8.5-1.4)/5" << endl;
-	out << "height=(11-1)/3.5" << endl;
-	// For A4: width: (210-50)/(5*25.4)mm height: (297-32)/(3.5*25.4)mm
-	//out << "width=(210-50)/(5*25.4)" << endl;
-	//out << "height=(297-32)/(3.5*25.4)" << endl;
-	out << "set size width+0.01,height+0.01" << endl;
-	out << "set origin 0,0" << endl
-		 << endl;
-
-	out << "set arrow from screen 0,0 to screen 0,height nohead" << endl;
-	out << "set arrow from screen 0,0 to screen width,0 nohead" << endl;
-	out << "set arrow from screen width,0 to screen width,height nohead" << endl;
-	out << "set arrow from screen 0,height to screen width,height nohead" << endl
-		 << endl;
-
-	out << "set label 'DCP summary' at screen 0.5*width,0.99*height center font 'Arial-Bold,16'" << endl
-		 << endl;
-
-	out << "set label 'Area' at screen 0.05*width,0.97*height left font 'Arial,16'" << endl;
-	out << "set label ': " << owner->area
-		 << "' at screen 0.1*width,0.97*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Moisture' at screen 0.45*width,0.97*height left font 'Arial,16'" << endl;
-	out << "set label ': ";
-	switch (owner->moisture) {
-		case DCPSet::wet:
-			out << "Wet";
-			break;
-		case DCPSet::moist:
-			out << "Moist";
-			break;
-		case DCPSet::optimum:
-			out << "Optimum";
-			break;
-		case DCPSet::dry:
-			out << "Dry";
-			break;
-	}
-	out << "' at screen 0.55*width,0.97*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Category' at screen 0.7*width,0.97*height left font 'Arial,16'" << endl;
-	out << "set label ': "; 
-	switch (owner->category) {
-		case DCPSet::A:
-			out << "A";
-			break;
-		case DCPSet::B:
-			out << "B";
-			break;
-		case DCPSet::C:
-			out << "C";
-			break;
-	}
-	out	<< "' at screen 0.85*width,0.97*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Road' at screen 0.05*width,0.96*height left font 'Arial,16'" << endl;
-	out << "set label ': " << owner->road
-		 << "' at screen 0.1*width,0.96*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Distance' at screen 0.23*width,0.96*height left font 'Arial,16'" << endl;
-	out << "set label ': ";
-	outnum(out,3,2,distance)
-		 << " km' at screen 0.3*width,0.96*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Position' at screen 0.45*width,0.96*height left font 'Arial,16'" << endl;
-	out << "set label ': " << position
-		 << "' at screen 0.55*width,0.96*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Test Date' at screen 0.7*width,0.96*height left font 'Arial,16'" << endl;
-	out << "set label ': " << date
-		 << "' at screen 0.85*width,0.96*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Structure Number (DSN_{800})' at screen 0.05*width,0.95*height left font 'Arial,16'" << endl;
-	out << "set label ': ";
-	outnum(out,3,0,DSN800)
-		 << "' at screen 0.3*width,0.95*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'Base Type' at screen 0.45*width,0.95*height left font 'Arial,16'" << endl;
-	out << "set label ': ";
-	switch (owner->basetype) {
-		case DCPSet::granular:
-			out << "Granular";
-			break;
-		case DCPSet::cemented:
-			out << "Cemented";
-			Cm = 14;
-			break;
-	}
-	out << "' at screen 0.55*width,0.95*height left font 'Courier,16'" << endl
-		 << endl;
-
-	switch (owner->moisture) {
-		case DCPSet::wet:
-			Cm = 6.5;
-			break;
-		case DCPSet::moist:
-			Cm = 14;
-			break;
-		case DCPSet::optimum:
-			Cm = 30;
-			break;
-		case DCPSet::dry:
-			Cm = 64;
-			break;
-		default:
-			Cm = 0;
-	}
-	structcap = Cm*1e-9*pow(DSN800,3.5);
-	out << "set label 'Struct. Cap. (SAs)' at screen 0.7*width,0.95*height left font 'Arial,16'" << endl;
-	out << "set label ': ";
-	if (structcap > 10) {
-		out << "  >10";
-	}
-	else {
-		outnum(out,5,3,structcap);
-	}
-	out << "x10^6' at screen 0.85*width,0.95*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'B = ' at screen 0.05*width,0.94*height left font 'Arial,16'" << endl;
-	out << "set label '";
-	outnum(out,3,0,B)
-		 << "' at screen 0.08*width,0.94*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label 'A = ' at screen 0.20*width,0.94*height right font 'Arial,16'" << endl;
-	out << "set label '";
-	outnum(out,4,0,A)
-		 << "' at screen 0.20*width,0.94*height left font 'Courier,16'" << endl
-		 << endl;
-
-	out << "set label '";
 	if (B >= 40) {
 		if (A <= 1200) {
-			out << "Category I: Well-balanced shallow structure (WBS)";
+			balance = "Category I: Well-balanced shallow structure (WBS)";
 		}
 		else if (A <= 3000) {
-			out << "Category II: Averagely balanced shallow structure (ABS)";
+			balance = "Category II: Averagely balanced shallow structure (ABS)";
 		}
 		else {
-			out << "Category III: Poorly balanced shallow structure (PBS)";
+			balance = "Category III: Poorly balanced shallow structure (PBS)";
 		}
 	}
 	else if (B >= 0) {
 		if (A <= 1200) {
-			out << "Category IV: Well-balanced deep structure (WBD)";
+			balance = "Category IV: Well-balanced deep structure (WBD)";
 		}
 		else if (A <= 3000){
-			out << "Category V: Averagely balanced deep structure (ABD)";
+			balance = "Category V: Averagely balanced deep structure (ABD)";
 		}
 		else {
-			out << "Category VI: Poorly balanced deep structure (PBD)";
+			balance = "Category VI: Poorly balanced deep structure (PBD)";
 		}
 	}
 	else {
 		if (A <= 1200) {
-			out << "Category VII: Well-balanced inverted structure (WBI)";
+			balance = "Category VII: Well-balanced inverted structure (WBI)";
 		}
 		else if (A <= 3000) {
-			out << "Category VIII: Averagely balanced inverted structure (ABI)";
+			balance = "Category VIII: Averagely balanced inverted structure (ABI)";
 		}
 		else {
-			out << "Category IX: Poorly balanced inverted structure (PBI)";
+			balance = "Category IX: Poorly balanced inverted structure (PBI)";
 		}
 	}
-	out << "' at screen 0.97*width,0.94*height right font 'Courier,16'" << endl
-		 << endl;
 
-	out << "set arrow from screen 0,0.93*height to screen width,0.93*height nohead" << endl
-		 << endl;
-
-	out << "set label 'User defined layer summary' at screen 0.5*width,0.92*height center font 'Arial-Bold,16'" << endl
-		 << endl;
-
-	standard->GNUPlotTable(out,0.90);
-
-	out << "set arrow from screen 0,0.82*height to screen width,0.82*height nohead" << endl
-		 << endl;
-
-	out << "set label 'Redefined layer summary' at screen 0.5*width,0.81*height center font 'Arial-Bold,16'" << endl
-		 << endl;
-
-	redefined->GNUPlotTable(out,0.79);
-
-	out << "set arrow from screen 0,0.7*height to screen width,0.7*height nohead" << endl;
-	out << "set arrow from screen 0,0.35*height to screen width,0.35*height nohead" << endl;
-	out << "set arrow from screen 0.5*width,0 to screen 0.5*width,0.7*height nohead" << endl
-		 << endl;
-
-	out << "set multiplot" << endl
-		 << endl;
-
-	out << "set nokey" << endl;
-	out << "set rmargin 3" << endl;
-	out << "set ylabel 'Pavement depth (mm)'" << endl;
-	out << "set yrange [ 0 : 800 ] reverse" << endl
-		 << endl;
-
-	out << "set size 0.5*width,0.35*height; set origin 0.5*width,0.35*height" << endl;
-	out << "set grid xtics ytics" << endl;
-	out << "set title 'Normalized curve' font 'Arial-Bold,16'" << endl;
-	out << "set x2tics" << endl;
-	out << "set xlabel 'Deviation from SPBC (%.mm)'" << endl;
-	out << "set x2label ' '" << endl;
-	out << "set xrange [ -12.5 : 12.5 ] noreverse" << endl;
-	out << "set x2range [ -12.5 : 12.5 ] noreverse" << endl;
-	out << "plot '-' with lines lt 1 lw 3" << endl;
-	GNUPlotNormalized(out);
-	out << endl;
-
-	out << "set nox2tics" << endl
-		 << endl;
-
-	out << "set title 'Layer strength diagram' font 'Arial-Bold,16'" << endl;
-	out << "set size 0.5*width,0.35*height-0.15" << endl;
-	out << "set origin 0,0.15" << endl;
-	out << "set grid xtics ytics mxtics" << endl;
-	out << "set logscale x 10" << endl;
-	out << "set bmargin 2" << endl;
-	out << "set xlabel 'DN (mm/blow)' 0,1.5" << endl;
-	out << "set xrange [ 0.1 : 100 ] noreverse" << endl;
-	out << "set x2label" << endl;
-	out << "plot '-' with steps lt 2 lw 3, \\" << endl
-		 << "     '-' with steps lt 1 lw 3, \\" << endl
-		 << "     '-' with steps lt 1 lw 1" << endl;
-	owner->model->GNUPlotDN(out);
-	standard->GNUPlotDN(out);
-	GNUPlotDN(out);
-	out << endl;
-
-	out << "set origin 0.5*width,0.15" << endl;
-	out << "set title 'Redefined layer strength diagram' font 'Arial-Bold,16'" << endl;
-	out << "plot '-' with steps lt 2 lw 3, \\" << endl
-		 << "     '-' with steps lt 1 lw 3, \\" << endl
-		 << "     '-' with steps lt 1 lw 1" << endl;
-	owner->model->GNUPlotDN(out);
-	redefined->GNUPlotDN(out);
-	GNUPlotDN(out);
-	out << endl;
-
-	out << "set yrange [0:800] noreverse" << endl;
-	out << "set noborder" << endl;
-	out << "set noytics" << endl;
-	out << "set nogrid" << endl;
-	out << "set ylabel" << endl;
-	out << "set title" << endl;
-	out << "set x2label" << endl;
-	out << "set bmargin 0" << endl
-		 << endl;
-
-	out << "set size 0.5*width-0.077,0.35*height-0.3" << endl;
-	out << "set origin 0.077,0.05" << endl;
-	out << "set xlabel \"E-Mod\\n(MPa)\" -(15+36*width/height),1" << endl;
-	out << "set xtics axis nomirror ('10000' 0.127, '3000' 0.394, '1000' 1.109, '300' 3.446, '100' 9.699, '30' 30.147, '10' 84.851)" << endl;
-	out << "plot 0*x" << endl;
-	out << "set origin 0.5*width+0.077,0.05" << endl;
-	out << "plot 0*x" << endl
-		 << endl;
-
-	out << "set origin 0.077,0.1" << endl;
-	out << "set xlabel \"UCS\\n(kPa)\"" << endl;
-	out << "set xtics axis nomirror ('3500' 0.231, '3000' 0.512, '1500' 1.777, '750' 3.444, '250' 9.205, '100' 20.898, '25' 72.245)" << endl;
-	out << "plot 0*x" << endl;
-	out << "set origin 0.5*width+0.077,0.1" << endl;
-	out << "plot 0*x" << endl
-		 << endl;
-
-	out << "set origin 0.077,0.15" << endl;
-	out << "set xlabel \"CBR\\n(%)\"" << endl;
-	out << "set xtics axis nomirror ('500' 0.200, '400' 0.558, '200' 1.653, '80' 3.621, '45' 5.696, '25' 9.048, '15' 13.529, '7' 24.654, '3' 48.042)" << endl;
-	out << "plot 0*x" << endl;
-	out << "set origin 0.5*width+0.077,0.15" << endl;
-	out << "plot 0*x" << endl
-		 << endl;
-
-	out << "set size 0.5*width,0.35*height" << endl;
-	out << "set origin 0,0.35*height" << endl;
-	out << "set nokey" << endl;
-	out << "set bmargin -1" << endl;
-	out << "set rmargin 3" << endl;
-	out << "set title 'Balance curve' font 'Arial-Bold,16'" << endl;
-	out << "set ylabel 'Pavement depth (mm)'" << endl;
-	out << "set yrange [ 0 : 800 ] reverse" << endl;
-	out << "set ytics mirror" << endl;
-	out << "set xtics border" << endl;
-	out << "set x2tics border" << endl;
-	out << "set border" << endl;
-	out << "set grid xtics ytics" << endl;
-	out << "set nologscale" << endl;
-	out << "set xlabel '% of DSN_{800}' 0,0" << endl;
-	out << "set xrange [ 0 : 100 ] noreverse" << endl;
-	out << "set x2label 'No of Blows' 0,-0.3" << endl;
-	out << "set x2range [ 0 : 100 ] noreverse" << endl;
-	out << "set parametric" << endl
-		 << endl;
-
-	oldflags=out.flags();
-	out.flags(oldflags | ios::showpos);
-	for (i = -90, j = 760; i < 100; i += 10, j -= 40) {
-	  out << "set label '" << i << "' at SPBC("
-			 << i << ',' << j << ")," << (j-10) << endl;
-	}
-	out.flags(oldflags);
-
-	out << "plot [t=0:800] \\" << endl;
-	for (i = -90; i < 100; i += 10) {
-	  out << "		 SPBC(" << i << ",t),(t) with lines lt 2 lw 1, \\" << endl;
-	}
-	out << "     '-' with lines lt 1 lw 1, \\" << endl
-		 << "     '-' with lines lt 1 lw 3" << endl;
-	GNUPlotBlows(out);
-	GNUPlotDSN(out);
-	out << endl;
-
-	out << "set noparametric" << endl;
-	out << "set nomultiplot" << endl
-		 << endl;
-
-	out << "set output" << endl;
-	out << "reset" << endl;
-
-	delete &out;
-	delete &temp;
-}
-
-/*
- * The intent is to output a summary of all of the data...
- * Quite hard, because DCP data is hard to summarise.
- */
-void DCPTest::Summary(ostream & out) {
-	DCPLayer * temp;
-
-	out.flags(ios::fixed);
-	outnum(out,5,1,distance) << '\t';
-	out << position << '\t';
-	outnum(out,6,1,DSN800) << '\t';
-	outnum(out,6,1,B) << '\t';
-	outnum(out,6,1,A) << '\t';
-	for (temp = standard->head; temp != 0; temp = temp->next) {
-		outnum(out,6,1,temp->bottom) << '\t';
-		outnum(out,6,1,temp->mean()) << '\t';
-	}
-	for (temp = redefined->head; temp != 0; temp = temp->next) {
-		outnum(out,6,1,temp->bottom) << '\t';
-		outnum(out,6,1,temp->mean()) << '\t';
-	}
-	out << endl;
-}
-
-/*
- * A simple constructor.
- */
-DCPSet::DCPSet() {
-	head = 0;
-	area = road = 0;
-	category = A;
-	basetype = granular;
-	moisture = dry;
-	model = standard = 0;
-	model = new DCPLayerList(this);
-	standard = new DCPLayerList(this);
+	const SVGField fields[] = {
+		{"style", svgstyle(style)},
+		{"spbc", SVGSPBC()},
+		{"blows", SVGBlows()},
+		{"dsn", SVGDSN()},
+		{"b", numstr(B,0)},
+		{"a", numstr(A,0)},
+		{"balance", balance},
+	};
+	return (svgfill(DCP_SVG_BALANCE,fields));
 };
 
 /*
- * A simple destructor.
+ * Make an SVG image of the layer strength diagram.  This has the
+ * measurements, the user defined layers, the layers redefined from the
+ * measurements, and the expected pavement (if there is one) or what the
+ * design catalogue needs (if there is some design traffic).
  */
-DCPSet::~DCPSet() {
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
+string dcp_test::SVGStrength(const DCPreport & info, bool style) {
+	SVGPath expected(true);
+	bool model = (info.nm > 0 && info.md != 0 && info.mDN != 0);
+	bool check = (info.traffic != 0.0);
+	double top = 0.0;
+	unsigned i;
+
+	if (check) {
+		const DCPdesign & cat = DCPdesign::find(info.traffic);
+		for (i = 0; i < DCPdesign::layers; i++) {
+			expected.Step(cat.DN[i],top);
+			expected.Step(cat.DN[i],DCPdesign::bottom(i));
+			top = DCPdesign::bottom(i);
 		}
-		delete head;
 	}
-	head = 0;
-	if (area != 0) {
-		delete [] area;
+	else if (model) {
+		for (i = 0; i < info.nm; i++) {
+			expected.Step(info.mDN[i],top);
+			expected.Step(info.mDN[i],info.md[i]);
+			top = info.md[i];
+		}
 	}
-	if (road != 0) {
-		delete [] road;
-	}
-	if (model != 0) {
-		delete model;
-	}
-	if (standard != 0) {
-		delete standard;
-	}
+
+	const SVGField fields[] = {
+		{"style", svgstyle(style)},
+		{"dn", SVGDN()},
+		{"def", standard->SVGDN()},
+		{"redef", redefined->SVGDN()},
+		{"expected", expected.d},
+		{"expname", (check ? "Required" : "Expected")},
+		{"noexp", (check || model ? "" : " display='none'")},
+	};
+	return (svgfill(DCP_SVG_STRENGTH,fields));
 };
 
 /*
- * Read in the entire data file.
+ * Make an HTML page, with a summary of the test, the layer tables,
+ * the check against the design catalogue (if there is some design
+ * traffic) and the two plots.
  */
-void DCPSet::ReadFile(istream & in) {
-	char * buf, * p;
-	DCPTest * temp;
+string dcp_test::HTML(const DCPreport & info) {
+	const char * moist, * base, * range;
+	double Cm, structcap;
+	string title, check;
 
-	buf = copystream(in);
-	if (strlen(buf) == 0) {
-		err << "We seem to be missing the area..." << endl;
-		exit(EXIT_FAILURE);
+	switch (info.condition) {
+		case DCPreport::moisture::wet:
+			moist = "Wet";
+			Cm = 6.5;
+			break;
+		case DCPreport::moisture::moist:
+			moist = "Moist";
+			Cm = 14;
+			break;
+		case DCPreport::moisture::optimum:
+			moist = "Optimum";
+			Cm = 30;
+			break;
+		case DCPreport::moisture::dry:
+			moist = "Dry";
+			Cm = 64;
+			break;
+		default:
+			moist = "";
+			Cm = 0;
 	}
-	else {
-		area = new char[strlen(buf) + 1];
-		strcpy(area, buf);
+	switch (info.basetype) {
+		case DCPreport::base::granular:
+			base = "Granular";
+			break;
+		case DCPreport::base::cemented:
+			base = "Cemented";
+			break;
+		default:
+			base = "";
 	}
-	delete [] buf;
-	buf = copystream(in);
-	if (strlen(buf) == 0) {
-		err << "We seem to be missing the road number..." << endl;
-		exit(EXIT_FAILURE);
-	}
-	else {
-		road = new char[strlen(buf) + 1];
-		strcpy(road, buf);
-	}
-	delete [] buf;
-
-	buf = copystream(in);
-	p = strtok(buf, " ");
-	switch (toupper(p[0])) {
+	switch (info.category) {
 		case 'A':
-			category = DCPSet::A;
+			range = "5%&#8211;95%";
 			break;
 		case 'B':
-			category = DCPSet::B;
+			range = "10%&#8211;90%";
 			break;
 		case 'C':
-			category = DCPSet::C;
+			range = "20%&#8211;80%";
 			break;
 		default:
-			err << "Invalid category in input file..." << endl;
+			range = "";
 	}
-	p = strtok(NULL, " ");
-	switch (toupper(p[0])) {
-		case 'G':
-			basetype = DCPSet::granular;
-			break;
-		case 'C':
-			basetype = DCPSet::cemented;
-			break;
-		default:
-			err << "Invalid base type in input file..." << endl;
-	}
-	p = strtok(NULL, " ");
-	switch (toupper(p[0])) {
-		case 'W':
-			moisture = DCPSet::wet;
-			break;
-		case 'M':
-			moisture = DCPSet::moist;
-			break;
-		case 'O':
-			moisture = DCPSet::optimum;
-			break;
-		case 'D':
-			moisture = DCPSet::dry;
-			break;
-		default:
-			err << "Invalid moisture condition in input file..." << endl;
-	}
-	delete [] buf;
+	// XXX: The original code set Cm = 14 for a cemented base, but then
+	// always replaced it with the value for the moisture condition.
+	structcap = Cm*1e-9*pow(DSN800,3.5);
+	if (info.traffic != 0.0) {
+		// Check each layer against the design catalogue.
+		static const char * const ok = "<td>OK</td>";
+		static const char * const weak = "<td class='b'>Too weak</td>";
+		const DCPdesign & cat = DCPdesign::find(info.traffic);
+		dcp_layer * temp = design->first;
 
-	model->ReadFile(in);
-	model->ReadModel(in);
-	standard->ReadFile(in);
+		title = string("DCP-DN design check for ") + cat.name + " (up to "
+			+ numstr(cat.traffic,2) + " million SAs)";
+		for (unsigned i = 0; temp != 0 && i < DCPdesign::layers; i++) {
+			check += "<tr>"
+				+ htmlcell(numstr(temp->top(),0) + "&#8211;"
+					+ numstr(temp->bottom,0))
+				+ htmlcell(numstr(temp->mean(),2))
+				+ htmlcell("&#8804; " + numstr(cat.DN[i],1))
+				+ (temp->mean() <= cat.DN[i] ? ok : weak)
+				+ "</tr>\n";
+			temp = temp->next;
+		}
+		check += "<tr>"
+			+ htmlcell("DSN<sub>800</sub>")
+			+ htmlcell(numstr(DSN800,0) + " blows")
+			+ htmlcell("&#8805; " + numstr(cat.DSN800,0) + " blows")
+			+ (DSN800 >= cat.DSN800 ? ok : weak)
+			+ "</tr>\n";
+	}
 
-	if (head != 0) {
-		while (head->next != 0) {
-			delete head->next;
-		}
-		delete head;
-	}
-	head = 0;
-	temp = head;
-	in >> ws;
-	while (!in.eof()) {
-		temp = new DCPTest(this,temp);
-		if (head == 0) {
-			head = temp;
-		}
-		temp->ReadFile(in);
-		in >> ws;
-	}
+	const SVGField fields[] = {
+		{"area", xmlstr(info.area)},
+		{"road", xmlstr(info.road)},
+		{"distance", numstr(info.distance,2)},
+		{"position", xmlstr(info.position)},
+		{"date", xmlstr(info.date)},
+		{"moisture", moist},
+		{"category", string(1,info.category)},
+		{"base", base},
+		{"dsn800", numstr(DSN800,0)},
+		{"capacity", (structcap > 10 ? string("&gt;10") : numstr(structcap,3))},
+		{"range", range},
+		{"defined", standard->HTMLRows(info.category)},
+		{"redefined", redefined->HTMLRows(info.category)},
+		{"designtitle", title},
+		{"design", check},
+		{"nodesign", (info.traffic != 0.0 ? "" : " hidden")},
+		{"balanceplot", SVGBalance(false)},
+		{"strengthplot", SVGStrength(info,false)},
+	};
+	return (svgfill(DCP_HTML_REPORT,fields));
 };
 
 /*
- * Calculate all of the DCP tests in this set.
+ * Copy a layer out of one of our lists.
  */
-void DCPSet::Calculate() {
-	DCPTest * temp;
+static DCPlayer getlayer(const dcp_layerlist * list, unsigned i) {
+	dcp_layer * temp = list->first;
 
-	for (temp = head; temp != 0; temp = temp->next) {
-		temp->Calculate();
+	while (temp != 0 && i > 0) {
+		temp = temp->next, i--;
 	}
+	if (temp == 0) {
+		throw out_of_range("DCP layer out of range!");
+	}
+	DCPlayer l;
+	l.top = temp->top();
+	l.bottom = temp->bottom;
+	l.lambda = temp->lamba;
+	l.zeta = temp->zeta;
+	l.points = static_cast<unsigned>(temp->points);
+	return (l);
 };
 
 /*
- * Dump all of the data for debugging.
+ * The design catalogue.
  */
-void DCPSet::Dump(ostream & out) {
-	DCPTest * temp;
+static const double DESIGN_DEPTH[DCPdesign::layers] = {150, 300, 450, 600, 800};
+static const DCPdesign DESIGN[] = {
+	{"TLC 0.01", 0.01, {8.0, 19.0, 33.0, 40.0, 50.0},  39},
+	{"TLC 0.03", 0.03, {5.9, 14.0, 25.0, 33.0, 40.0},  52},
+	{"TLC 0.1",  0.1,  {4.0,  9.0, 19.0, 25.0, 39.0},  73},
+	{"TLC 0.3",  0.3,  {3.2,  6.0, 12.0, 19.0, 25.0}, 100},
+	{"TLC 0.7",  0.7,  {2.6,  4.6,  8.0, 14.0, 24.0}, 128},
+	{"TLC 1.0",  1.0,  {2.5,  4.0,  6.0, 13.0, 23.0}, 143},
+};
 
-	out << area << endl
-		 << road << endl;
-	switch (category) {
-		case DCPSet::A:
-			out << "A";
-			break;
-		case DCPSet::B:
-			out << "B";
-			break;
-		case DCPSet::C:
-			out << "C";
-			break;
+double DCPdesign::bottom(unsigned i) {
+	if (i >= layers) {
+		throw out_of_range("DCP design layer out of range!");
 	}
-	out << '\t';
-	switch (basetype) {
-		case DCPSet::granular:
-			out << "Granular";
-			break;
-		case DCPSet::cemented:
-			out << "Cemented";
-			break;
-	}
-	out << '\t';
-	switch (moisture) {
-		case DCPSet::wet:
-			out << "Wet";
-			break;
-		case DCPSet::moist:
-			out << "Moist";
-			break;
-		case DCPSet::optimum:
-			out << "Optimum";
-			break;
-		case DCPSet::dry:
-			out << "Dry";
-			break;
-	}
-	out << endl;
+	return (DESIGN_DEPTH[i]);
+}
 
-	model->Dump(out);
-	standard->Dump(out);
-
-	if (head == 0) {
-		out << "Null head" << endl;
+const DCPdesign & DCPdesign::find(double traffic) {
+	if (!(traffic > 0.0)) {
+		throw invalid_argument("The design traffic must be more than zero!");
 	}
-	else {
-		for (temp = head; temp != 0; temp = temp->next) {
-			temp->Dump(out);
+	for (const DCPdesign & d : DESIGN) {
+		if (traffic <= d.traffic) {
+			return (d);
 		}
 	}
-};
-
-/*
- * Send this whole mess to GNUPlot, test by test.
- */
-void DCPSet::GNUPlot(const char * output) {
-	DCPTest * temp;
-	int plotno = 0;
-
-	for (temp = head; temp != 0; temp = temp->next) {
-		temp->GNUPlot(output, ++plotno);
-	}
-};
-
-/*
- * Try to make a summary file...
- */
-void DCPSet::Summary(const char * output) {
-	DCPTest * temp;
-	DCPLayer * layer;
-	char filename[200];
-
-	ostrstream & fname = * new ostrstream(filename, 200);
-	fname << output << ".sum";
-	fname.put('\0');
-	ofstream & out = * new ofstream(filename, ios::trunc);
-
-	out << "Dist." << '\t';
-	out << "Pos." << '\t';
-	out << "DSN800" << '\t';
-	out << "  B   " << '\t';
-	out << "  A   " << '\t';
-	layer = standard->head;
-	while (layer != 0) {
-		outnum(out,6,1,layer->bottom) << '\t';
-		layer = layer->next;
-	}
-	out << endl;
-
-	for (temp = head; temp != 0; temp = temp->next) {
-		temp->Summary(out);
-	}
-
-	delete &out;
-	delete &fname;
+	throw invalid_argument("The DCP-DN design catalogue stops at"
+			" 1 million standard axles!");
 }
 
 /*
- * The main routine...
+ * Everything is done in the constructor, so that a test which exists
+ * is always complete.
  */
-int PASCAL WinMain(HINSTANCE, HINSTANCE , LPSTR lpCmdLine, int) {
-	char * output, * temp, * input;
-	ifstream in;
-	DCPSet * set;
+DCPtest::DCPtest(unsigned np, const double * blows, const double * depth,
+		unsigned nl, const double * layers)
+  : test(nullptr) {
+	unsigned i;
 
-	input = new char[strlen(lpCmdLine)+1];
-	input = strcpy(input, lpCmdLine);
-	temp = input;
-	while (*temp != '\0') {
-		temp++;
+	if (np < 2 || blows == nullptr || depth == nullptr) {
+		throw invalid_argument("There are no DCP readings!");
 	}
-	temp++[0]='\0';
-	if (strlen(input) == 0) {
-		err << "Try typing the name of an input file after the program name..." << endl;
-		exit(EXIT_FAILURE);
+	if (nl < 1 || layers == nullptr) {
+		throw invalid_argument("The list of layer depths cannot be empty!");
 	}
-	output = new char[strlen(input)+1];
-	strcpy(output, input);
-	temp = output;
-	while (*temp != '\0' && *temp != '.') {
-		temp++;
+	if (nl > 6) {
+		throw invalid_argument("More than 6 layers?  Come on, get real!");
 	}
-	temp[0]='\0';
-
-	in.open(input); /*ios::nocreate*/
-	in.peek();
-	if (in.eof()) {
-		err << "The file does not exist or is empty..." << endl;
-		exit(EXIT_FAILURE);
+	for (i = 0; i < nl; i++) {
+		if (!(layers[i] > (i == 0 ? 0.0 : layers[i-1]))) {
+			throw invalid_argument("Let's not have negative layer thicknesses!");
+		}
+	}
+	if (layers[nl-1] != DCP_DEPTH) {
+		throw invalid_argument("The layers must go all the way down to 800 mm!");
 	}
 
-	SetCursor(LoadCursor((HINSTANCE)NULL, IDC_WAIT));
+	unique_ptr<dcp_test> t(new dcp_test());
+	for (i = 0; i < nl; i++) {
+		t->standard->AddLayer(layers[i],dcp_layer::standard);
+	}
+	for (i = 0; i < DCPdesign::layers; i++) {
+		t->design->AddLayer(DESIGN_DEPTH[i],dcp_layer::standard);
+	}
+	for (i = 0; i < np; i++) {
+		t->Reading(blows[i],depth[i]);
+	}
+	t->Finish();
+	t->Calculate();
+	test = t.release();
+}
 
-	set = new DCPSet();
-	set->ReadFile(in);
-	set->Calculate();
-#if defined(_DEBUG)
-	err.flags(ios::fixed);
-	set->Dump(err);
-#endif
-	set->GNUPlot(output);
-	set->Summary(output);
-	delete set;
+DCPtest::~DCPtest() {
+	delete test;
+}
 
-	SetCursor(LoadCursor((HINSTANCE)NULL, IDC_ARROW));
+double DCPtest::DSN800() const noexcept {
+	return (test->DSN800);
+}
 
-	delete [] output;
-	in.close();
-	return (0);
+double DCPtest::B() const noexcept {
+	return (test->B);
+}
+
+double DCPtest::A() const noexcept {
+	return (test->A);
+}
+
+unsigned DCPtest::layers(bool redefined) const noexcept {
+	return (static_cast<unsigned>((redefined
+			? test->redefined : test->standard)->Layers()));
+}
+
+DCPlayer DCPtest::layer(bool redefined, unsigned i) const {
+	return (getlayer((redefined ? test->redefined : test->standard),i));
+}
+
+DCPlayer DCPtest::design(unsigned i) const {
+	return (getlayer(test->design,i));
+}
+
+std::string DCPtest::SVG(DCPplot plot, const DCPreport & info) const {
+	switch (plot) {
+		case DCPplot::balance:
+			return (test->SVGBalance(true));
+		case DCPplot::strength:
+			return (test->SVGStrength(info,true));
+	}
+	throw invalid_argument("There is no such DCP plot!");
+}
+
+std::string DCPtest::HTML(const DCPreport & info) const {
+	if (info.category != 'A' && info.category != 'B' && info.category != 'C') {
+		throw invalid_argument("The road category must be A, B or C!");
+	}
+	return (test->HTML(info));
 }
 
 } // namespace OP

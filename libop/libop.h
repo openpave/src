@@ -231,6 +231,159 @@ OP_HT_Interpolate(const long token, const unsigned np, const double * pd,
 int OP_EXPORT
 OP_HT_Reset(const long token) noexcept;
 
+/*
+ * OP_DCP_Calc - Analyse a dynamic cone penetrometer test.
+ *
+ * The test is np readings of the penetration (mm), with the number of
+ * blows before each.  The first is the reading before any blows, so its
+ * number of blows is ignored.  A negative number of blows means that the
+ * DCP was stopped and the material down to that reading was removed, and
+ * gives the penetration rate (DN, in mm/blow) to assume for it.  If the
+ * test stops before 800 mm then the last DN is extended.
+ *
+ * The user defined layers are given by the depth of the bottom of each layer
+ * (mm).  There can be up to six, and the last must be 800.
+ *
+ * Res will hold 3 values on return: DSN800 (the number of blows to reach
+ * 800 mm), the balance number B and the area A between the test and the
+ * standard pavement balance curve for B.
+ *
+ * Def and redef must both have room for nl layers, each with 6 values:
+ *   1-2: depth of the top and bottom of the layer (mm)
+ *   3-4: mean and standard deviation of DN
+ *   5-6: mean and standard deviation of log10(DN)
+ * Def has the user defined layers, and redef the layers redefined from the
+ * test statistically, which will be nl layers or fewer.
+ *
+ * Unlike the other functions, this returns the number of redefined
+ * layers, or -1 if it failed.
+ *
+ * For Visual Basic (in 64 bit Office) use:
+Declare PtrSafe Function OP_DCP_Calc Lib "libop.dll" (ByVal np As Long, _
+	Blows As Double, Depth As Double, ByVal nl As Long, Layers As Double, _
+	Res As Double, Def As Double, Redef As Double) As Long
+ * and pass the first element of each array.  In 32 bit Office the name
+ * needs Alias "_OP_DCP_Calc@32".
+ */
+int OP_EXPORT
+OP_DCP_Calc(
+	const unsigned np,              // Number of readings
+	const double * blows,           // Blows before each reading
+	const double * depth,           // Readings (mm)
+	const unsigned nl,              // Number of user defined layers
+	const double * layers,          // Depth of the bottom of each layer
+	double res[3],                  // DSN800, B and A
+	double (* def)[6],              // The user defined layers
+	double (* redef)[6]             // The redefined layers
+) noexcept;
+
+/*
+ * OP_DCP_Design - Check a dynamic cone penetrometer test against the
+ * DCP-DN design catalogue for low volume roads.
+ *
+ * The test is the same as for OP_DCP_Calc, and should be for the moisture
+ * which is expected in service.  The traffic is the design traffic in
+ * millions of standard axles, which can be up to 1.
+ *
+ * Res will hold 2 values on return: DSN800 for the test, and the lowest
+ * which the catalogue allows.
+ *
+ * Lay must have room for the 5 layers of the catalogue, each with 4
+ * values:
+ *   1-2: depth of the top and bottom of the layer (mm)
+ *     3: mean DN of the test in the layer
+ *     4: the highest DN which the catalogue allows
+ *
+ * Unlike the other functions, this returns the number of these checks
+ * which the test does not meet (so 0 means that the pavement is strong
+ * enough), or -1 if it failed.
+ *
+ * For Visual Basic (in 64 bit Office) use:
+Declare PtrSafe Function OP_DCP_Design Lib "libop.dll" (ByVal np As Long, _
+	Blows As Double, Depth As Double, ByVal Traffic As Double, _
+	Res As Double, Lay As Double) As Long
+ * and pass the first element of each array.  In 32 bit Office the name
+ * needs Alias "_OP_DCP_Design@28".
+ */
+int OP_EXPORT
+OP_DCP_Design(
+	const unsigned np,              // Number of readings
+	const double * blows,           // Blows before each reading
+	const double * depth,           // Readings (mm)
+	const double traffic,           // Design traffic (million SAs)
+	double res[2],                  // DSN800, and what is needed
+	double (* lay)[4]               // The layers of the catalogue
+) noexcept;
+
+/*
+ * OP_DCP_SVG - Draw one of the plots of a dynamic cone penetrometer test,
+ * as an SVG image.
+ *
+ * The test and the user defined layers are the same as for OP_DCP_Calc.
+ * The plots are the balance curve (blows and percentage of DSN800 with
+ * depth) and the layer strength diagram (DN with depth).  The expected
+ * pavement is drawn on the layer strength diagram, unless nm is zero.
+ * If the design traffic is not zero then what the design catalogue needs
+ * is drawn in place of that.
+ *
+ * This returns the length of the image (not counting the terminating
+ * null), or -1 if it failed.  At most len characters, including the
+ * null, are written to buf, so call it with len as zero to find the
+ * size that is needed.
+ */
+int OP_EXPORT
+OP_DCP_SVG(
+	const unsigned np,              // Number of readings
+	const double * blows,           // Blows before each reading
+	const double * depth,           // Readings (mm)
+	const unsigned nl,              // Number of user defined layers
+	const double * layers,          // Depth of the bottom of each layer
+	const unsigned plot,            // 0 = balance curve, 1 = layer strength
+	const unsigned nm,              // Number of expected layers
+	const double * md,              // Depth of the bottom of each
+	const double * mDN,             // Expected DN in each
+	const double traffic,           // Design traffic (million SAs), or 0
+	char * buf,                     // Where to put the image
+	const unsigned len              // The size of buf
+) noexcept;
+
+/*
+ * OP_DCP_HTML - Write a report on a dynamic cone penetrometer test, as an
+ * HTML page.
+ *
+ * This has a summary of the test, tables of the user defined and
+ * redefined layers, and both of the plots.  The test and the user defined
+ * layers are the same as for OP_DCP_Calc, and the expected pavement and
+ * design traffic are the same as for OP_DCP_SVG.  If the design traffic
+ * is not zero then the check against the design catalogue is added.  The
+ * rest is only used to label the report, except that the category sets
+ * the range shown in the layer tables.  The strings can be NULL.
+ *
+ * This returns the length of the page in the same way as OP_DCP_SVG.
+ */
+int OP_EXPORT
+OP_DCP_HTML(
+	const unsigned np,              // Number of readings
+	const double * blows,           // Blows before each reading
+	const double * depth,           // Readings (mm)
+	const unsigned nl,              // Number of user defined layers
+	const double * layers,          // Depth of the bottom of each layer
+	const char * area,              // Where the road is
+	const char * road,              // The road name or number
+	const double distance,          // Distance along the road (km)
+	const char * position,          // Position across the road
+	const char * date,              // When it was tested
+	const unsigned category,        // Road category (0 = A, 1 = B, 2 = C)
+	const unsigned base,            // 0 = granular, 1 = cemented
+	const unsigned moisture,        // 0 = wet, 1 = moist, 2 = optimum, 3 = dry
+	const unsigned nm,              // Number of expected layers
+	const double * md,              // Depth of the bottom of each
+	const double * mDN,             // Expected DN in each
+	const double traffic,           // Design traffic (million SAs), or 0
+	char * buf,                     // Where to put the page
+	const unsigned len              // The size of buf
+) noexcept;
+
 END_C_DECLS
 
 #endif // LIBOP_H

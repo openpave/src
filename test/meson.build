@@ -2,6 +2,7 @@
 # "meson test".
 unit_tests = [
 	'ctti',
+	'dcp',
 	'fft',
 	'listen',
 	'matrix',
