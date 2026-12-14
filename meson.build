@@ -15,7 +15,7 @@
 #
 
 project('openpave', 'cpp',
-	version: '1.4',
+	version: '1.5',
 	license: 'ADDL-1.0',
 	meson_version: '>=1.3.0',
 	default_options: [
